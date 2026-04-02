@@ -1,97 +1,92 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "CppUTest"
+description: "Unit testing and mocking framework for C and C++ with built-in memory leak detection"
 ---
 
-## Setting up
+CppUTest is a lightweight, portable unit testing framework for C and C++ built around test-driven development. It provides a rich set of test macros, a powerful mocking system, and automatic memory leak detection — all designed to work on everything from desktop machines to bare-metal embedded targets.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Write and run your first CppUTest test in minutes
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Installation" icon="download" href="/installation">
+    Build from source, or integrate via CMake, Conan, or vcpkg
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Writing Tests" icon="flask" href="/writing-tests/test-groups">
+    Learn test groups, setup/teardown, and assertion macros
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Mocking" icon="clone" href="/mocking/overview">
+    Use the CppUTestExt mock framework to isolate dependencies
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Why CppUTest?
 
-Everything you need to create world-class documentation.
+<CardGroup cols={2}>
+  <Card title="Memory leak detection" icon="magnifying-glass">
+    Automatically detects heap leaks between every test using overridden `new`, `delete`, `malloc`, and `free`
+  </Card>
+  <Card title="C and C++ support" icon="c">
+    Full support for pure C codebases via `TestHarness_c.h` with C-compatible assertion macros
+  </Card>
+  <Card title="Embedded-friendly" icon="microchip">
+    Minimal footprint with platform layers for GCC, ARMCC, IAR, Keil, and custom bare-metal targets
+  </Card>
+  <Card title="Flexible integration" icon="puzzle-piece">
+    Works with CMake (FetchContent or find_package), Autotools, Conan, vcpkg, and Visual Studio
+  </Card>
+</CardGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Get started
 
-## Need inspiration?
+<Steps>
+  <Step title="Install CppUTest">
+    Clone and build with CMake, or pull in via a package manager:
+    ```bash
+    git clone https://github.com/cpputest/cpputest.git
+    cmake -B cpputest_build
+    cmake --build cpputest_build
+    ```
+  </Step>
+  <Step title="Write your first test">
+    Create a `.cpp` test file and include the test harness:
+    ```cpp
+    #include "CppUTest/TestHarness.h"
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+    TEST_GROUP(MyGroup)
+    {
+    };
+
+    TEST(MyGroup, MyFirstTest)
+    {
+        CHECK_EQUAL(42, 6 * 7);
+    }
+    ```
+  </Step>
+  <Step title="Add a main and run">
+    ```cpp
+    #include "CppUTest/CommandLineTestRunner.h"
+
+    int main(int ac, char** av)
+    {
+        return RUN_ALL_TESTS(ac, av);
+    }
+    ```
+    Link against `-lCppUTest` and run the binary. All tests are discovered automatically.
+  </Step>
+</Steps>
+
+<CardGroup cols={2}>
+  <Card title="Test macros reference" icon="book" href="/reference/test-macros">
+    Every TEST, IGNORE_TEST, and TEST_GROUP macro documented
+  </Card>
+  <Card title="Assertion macros reference" icon="circle-check" href="/reference/assertion-macros">
+    Complete list of CHECK, LONGS_EQUAL, STRCMP_EQUAL, and more
+  </Card>
+  <Card title="Mock API reference" icon="code" href="/reference/mock-api">
+    Full mock() API: expectOneCall, withParameter, andReturnValue
+  </Card>
+  <Card title="Command-line flags" icon="terminal" href="/reference/command-line">
+    Run flags: -v, -g, -n, -r, -s, -f, and more
+  </Card>
+</CardGroup>

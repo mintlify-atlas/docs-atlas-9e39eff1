@@ -1,0 +1,273 @@
+---
+title: "Assertion macros"
+description: "Complete reference for every assertion macro in CppUTest, grouped by category. Includes boolean, equality, string, numeric, pointer, bit, comparison, failure, exception, and C-language variants."
+---
+
+A failing assertion immediately exits the current test and reports the file and line number of the failure. Most macros have a `_TEXT` variant that accepts an additional `const char*` message to include in the failure output.
+
+---
+
+## Boolean
+
+| Macro | Description |
+|-------|-------------|
+| `CHECK(condition)` | Fails if `condition` is falsy |
+| `CHECK_TEXT(condition, text)` | Same as `CHECK` with a custom failure message |
+| `CHECK_TRUE(condition)` | Fails if `(bool)(condition)` is `false` |
+| `CHECK_TRUE_TEXT(condition, text)` | Same as `CHECK_TRUE` with a custom failure message |
+| `CHECK_FALSE(condition)` | Fails if `condition` is truthy |
+| `CHECK_FALSE_TEXT(condition, text)` | Same as `CHECK_FALSE` with a custom failure message |
+
+```cpp
+CHECK(ptr != nullptr);
+CHECK_TRUE(isReady());
+CHECK_FALSE(hasError());
+CHECK_TEXT(size > 0, "buffer must be non-empty");
+```
+
+---
+
+## Equality
+
+| Macro | Description |
+|-------|-------------|
+| `CHECK_EQUAL(expected, actual)` | Compares using `operator!=`. Requires `StringFrom(T)` for custom types |
+| `CHECK_EQUAL_TEXT(expected, actual, text)` | `CHECK_EQUAL` with a custom failure message |
+| `CHECK_EQUAL_ZERO(actual)` | Shorthand for `CHECK_EQUAL(0, actual)` |
+| `CHECK_EQUAL_ZERO_TEXT(actual, text)` | `CHECK_EQUAL_ZERO` with a custom failure message |
+| `LONGS_EQUAL(expected, actual)` | Compares two values cast to `long` |
+| `LONGS_EQUAL_TEXT(expected, actual, text)` | `LONGS_EQUAL` with a custom failure message |
+| `UNSIGNED_LONGS_EQUAL(expected, actual)` | Compares two values cast to `unsigned long` |
+| `UNSIGNED_LONGS_EQUAL_TEXT(expected, actual, text)` | `UNSIGNED_LONGS_EQUAL` with a custom failure message |
+| `BYTES_EQUAL(expected, actual)` | Compares the low 8 bits of each argument (`& 0xff`) |
+| `BYTES_EQUAL_TEXT(expected, actual, text)` | `BYTES_EQUAL` with a custom failure message |
+| `SIGNED_BYTES_EQUAL(expected, actual)` | Compares two `signed char` values |
+| `SIGNED_BYTES_EQUAL_TEXT(expected, actual, text)` | `SIGNED_BYTES_EQUAL` with a custom failure message |
+
+```cpp
+CHECK_EQUAL(42, calculateAnswer());
+LONGS_EQUAL(100L, getCount());
+UNSIGNED_LONGS_EQUAL(255UL, mask);
+BYTES_EQUAL(0xAB, readRegister());
+SIGNED_BYTES_EQUAL(-1, getSignedByte());
+CHECK_EQUAL_ZERO(errorCode);
+```
+
+<Note>
+`CHECK_EQUAL` compares using `operator!=` and formats values with `StringFrom`. For custom types, define `SimpleString StringFrom(const YourType&)` to get readable failure messages.
+</Note>
+
+---
+
+## String
+
+| Macro | Description |
+|-------|-------------|
+| `STRCMP_EQUAL(expected, actual)` | Compares `const char*` strings using `strcmp` |
+| `STRCMP_EQUAL_TEXT(expected, actual, text)` | `STRCMP_EQUAL` with a custom failure message |
+| `STRNCMP_EQUAL(expected, actual, length)` | Compares up to `length` characters using `strncmp` |
+| `STRNCMP_EQUAL_TEXT(expected, actual, length, text)` | `STRNCMP_EQUAL` with a custom failure message |
+| `STRCMP_NOCASE_EQUAL(expected, actual)` | Case-insensitive string equality |
+| `STRCMP_NOCASE_EQUAL_TEXT(expected, actual, text)` | `STRCMP_NOCASE_EQUAL` with a custom failure message |
+| `STRCMP_CONTAINS(expected, actual)` | Fails if `actual` does not contain the substring `expected` |
+| `STRCMP_CONTAINS_TEXT(expected, actual, text)` | `STRCMP_CONTAINS` with a custom failure message |
+| `STRCMP_NOCASE_CONTAINS(expected, actual)` | Case-insensitive substring check |
+| `STRCMP_NOCASE_CONTAINS_TEXT(expected, actual, text)` | `STRCMP_NOCASE_CONTAINS` with a custom failure message |
+
+```cpp
+STRCMP_EQUAL("hello", getName());
+STRNCMP_EQUAL("hel", prefix, 3);
+STRCMP_NOCASE_EQUAL("Hello", greeting);
+STRCMP_CONTAINS("error", logMessage);
+STRCMP_NOCASE_CONTAINS("warning", logMessage);
+```
+
+<Warning>
+`CHECK_EQUAL` on `char*` pointers compares addresses, not string contents. Always use `STRCMP_EQUAL` for null-terminated C strings.
+</Warning>
+
+---
+
+## Numeric
+
+| Macro | Description |
+|-------|-------------|
+| `DOUBLES_EQUAL(expected, actual, threshold)` | Passes if the absolute difference between expected and actual is within threshold |
+| `DOUBLES_EQUAL_TEXT(expected, actual, threshold, text)` | `DOUBLES_EQUAL` with a custom failure message |
+| `LONGLONGS_EQUAL(expected, actual)` | Compares two `long long` values (requires `CPPUTEST_USE_LONG_LONG`) |
+| `LONGLONGS_EQUAL_TEXT(expected, actual, text)` | `LONGLONGS_EQUAL` with a custom failure message |
+| `UNSIGNED_LONGLONGS_EQUAL(expected, actual)` | Compares two `unsigned long long` values (requires `CPPUTEST_USE_LONG_LONG`) |
+| `UNSIGNED_LONGLONGS_EQUAL_TEXT(expected, actual, text)` | `UNSIGNED_LONGLONGS_EQUAL` with a custom failure message |
+
+```cpp
+DOUBLES_EQUAL(3.14159, computePi(), 0.0001);
+LONGLONGS_EQUAL(1000000000LL, getLargeCount());
+UNSIGNED_LONGLONGS_EQUAL(0xFFFFFFFFFFFFFFFFULL, maxValue);
+```
+
+<Note>
+`LONGLONGS_EQUAL` and `UNSIGNED_LONGLONGS_EQUAL` are conditionally compiled. They are available when the build defines `CPPUTEST_USE_LONG_LONG=1`.
+</Note>
+
+---
+
+## Pointer and memory
+
+| Macro | Description |
+|-------|-------------|
+| `POINTERS_EQUAL(expected, actual)` | Compares two pointers cast to `const void*` |
+| `POINTERS_EQUAL_TEXT(expected, actual, text)` | `POINTERS_EQUAL` with a custom failure message |
+| `FUNCTIONPOINTERS_EQUAL(expected, actual)` | Compares two function pointers cast to `void (*)()` |
+| `FUNCTIONPOINTERS_EQUAL_TEXT(expected, actual, text)` | `FUNCTIONPOINTERS_EQUAL` with a custom failure message |
+| `MEMCMP_EQUAL(expected, actual, size)` | Compares `size` bytes of two memory regions using `memcmp` |
+| `MEMCMP_EQUAL_TEXT(expected, actual, size, text)` | `MEMCMP_EQUAL` with a custom failure message |
+
+```cpp
+POINTERS_EQUAL(expected_ptr, getPointer());
+FUNCTIONPOINTERS_EQUAL(expectedCallback, getHandler());
+
+uint8_t expected[] = {0x01, 0x02, 0x03};
+MEMCMP_EQUAL(expected, buffer, sizeof(expected));
+```
+
+---
+
+## Bit and enum
+
+| Macro | Description |
+|-------|-------------|
+| `BITS_EQUAL(expected, actual, mask)` | Checks that `(expected & mask) == (actual & mask)`. `sizeof(actual)` determines display width |
+| `BITS_EQUAL_TEXT(expected, actual, mask, text)` | `BITS_EQUAL` with a custom failure message |
+| `ENUMS_EQUAL_INT(expected, actual)` | Compares two enum values by casting both to `int` |
+| `ENUMS_EQUAL_INT_TEXT(expected, actual, text)` | `ENUMS_EQUAL_INT` with a custom failure message |
+| `ENUMS_EQUAL_TYPE(underlying_type, expected, actual)` | Compares two enums by casting both to `underlying_type` |
+| `ENUMS_EQUAL_TYPE_TEXT(underlying_type, expected, actual, text)` | `ENUMS_EQUAL_TYPE` with a custom failure message |
+
+```cpp
+BITS_EQUAL(0x0F, statusRegister, 0x0F);
+ENUMS_EQUAL_INT(STATE_RUNNING, getState());
+ENUMS_EQUAL_TYPE(uint8_t, COLOR_RED, getColor());
+```
+
+---
+
+## Comparison
+
+| Macro | Description |
+|-------|-------------|
+| `CHECK_COMPARE(first, relop, second)` | Passes if `first relop second` is true. `relop` is any binary relational operator (`<`, `>`, `<=`, `>=`, `!=`, `==`) |
+| `CHECK_COMPARE_TEXT(first, relop, second, text)` | `CHECK_COMPARE` with a custom failure message |
+
+```cpp
+CHECK_COMPARE(result, >, 0);
+CHECK_COMPARE(count, <=, MAX_COUNT);
+CHECK_COMPARE_TEXT(speed, <, MAX_SPEED, "speed limit exceeded");
+```
+
+---
+
+## Failure and exit
+
+| Macro | Description |
+|-------|-------------|
+| `FAIL(text)` | Unconditionally fails the test with `text` as the message |
+| `FAIL_TEST(text)` | Identical to `FAIL`; available when `FAIL` is already defined elsewhere |
+| `TEST_EXIT` | Exits the current test immediately without recording a failure. Useful in assert-fake implementations |
+
+```cpp
+if (unsupportedPlatform())
+    FAIL("this test requires Linux");
+
+// In an assert fake:
+void myAssertFail(const char* msg)
+{
+    (void)msg;
+    TEST_EXIT;
+}
+```
+
+---
+
+## Exception
+
+| Macro | Description |
+|-------|-------------|
+| `CHECK_THROWS(expected, expression)` | Passes if `expression` throws an exception of type `expected`. Fails if nothing is thrown or if a different type is thrown |
+
+<Note>
+`CHECK_THROWS` is only compiled when `CPPUTEST_HAVE_EXCEPTIONS` is defined, which is set automatically when exceptions are enabled in the build.
+</Note>
+
+```cpp
+CHECK_THROWS(std::invalid_argument, parseInput("bad"));
+CHECK_THROWS(MyException, riskyOperation());
+```
+
+---
+
+## Print
+
+| Macro | Description |
+|-------|-------------|
+| `UT_PRINT(text)` | Prints `text` to the test output at the current file and line. Does not affect pass/fail status |
+
+```cpp
+UT_PRINT("entering slow integration path");
+```
+
+---
+
+## C language assertions
+
+These macros are available in pure C source files by including `CppUTest/TestHarness_c.h`.
+
+<AccordionGroup>
+  <Accordion title="Boolean and generic">
+
+| Macro | Description |
+|-------|-------------|
+| `CHECK_C(condition)` | Checks a boolean condition from C code |
+| `CHECK_C_TEXT(condition, text)` | `CHECK_C` with a custom failure message |
+| `FAIL_C()` | Unconditional failure from C code |
+| `FAIL_TEXT_C(text)` | Unconditional failure with a message from C code |
+
+```c
+CHECK_C(ptr != NULL);
+CHECK_C_TEXT(result == 0, "operation failed");
+FAIL_C();
+FAIL_TEXT_C("unexpected state");
+```
+
+  </Accordion>
+
+  <Accordion title="Typed equality">
+
+| Macro | Underlying type |
+|-------|----------------|
+| `CHECK_EQUAL_C_BOOL(expected, actual)` | `int` (0 = false) |
+| `CHECK_EQUAL_C_INT(expected, actual)` | `int` |
+| `CHECK_EQUAL_C_UINT(expected, actual)` | `unsigned int` |
+| `CHECK_EQUAL_C_LONG(expected, actual)` | `long` |
+| `CHECK_EQUAL_C_ULONG(expected, actual)` | `unsigned long` |
+| `CHECK_EQUAL_C_LONGLONG(expected, actual)` | `long long` |
+| `CHECK_EQUAL_C_ULONGLONG(expected, actual)` | `unsigned long long` |
+| `CHECK_EQUAL_C_REAL(expected, actual, threshold)` | `double` with tolerance |
+| `CHECK_EQUAL_C_CHAR(expected, actual)` | `char` |
+| `CHECK_EQUAL_C_UBYTE(expected, actual)` | `unsigned char` |
+| `CHECK_EQUAL_C_SBYTE(expected, actual)` | `signed char` |
+| `CHECK_EQUAL_C_STRING(expected, actual)` | `const char*` via `strcmp` |
+| `CHECK_EQUAL_C_POINTER(expected, actual)` | `const void*` |
+| `CHECK_EQUAL_C_MEMCMP(expected, actual, size)` | byte-for-byte memory comparison |
+| `CHECK_EQUAL_C_BITS(expected, actual, mask)` | masked bit comparison |
+
+Every macro above also has a `_TEXT` variant (e.g., `CHECK_EQUAL_C_INT_TEXT(expected, actual, text)`).
+
+```c
+CHECK_EQUAL_C_INT(42, compute());
+CHECK_EQUAL_C_STRING("ok", getStatus());
+CHECK_EQUAL_C_REAL(3.14, getPi(), 0.01);
+CHECK_EQUAL_C_BITS(0x0F, reg, 0xFF);
+```
+
+  </Accordion>
+</AccordionGroup>

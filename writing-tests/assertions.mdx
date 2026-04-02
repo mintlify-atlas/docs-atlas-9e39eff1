@@ -1,0 +1,377 @@
+---
+title: "Assertion macros"
+description: "Complete reference for all CppUTest assertion macros, organized by category."
+---
+
+Every assertion macro immediately exits the current test on failure and reports the file and line number where it failed. All macros have a `_TEXT` variant that accepts an additional `const char*` message to include in the failure output.
+
+## Boolean checks
+
+<AccordionGroup>
+  <Accordion title="CHECK / CHECK_TEXT">
+    Passes when `condition` evaluates to a truthy value.
+
+    ```cpp
+    CHECK(ptr != nullptr);
+    CHECK_TEXT(ptr != nullptr, "expected non-null pointer from factory");
+    ```
+  </Accordion>
+
+  <Accordion title="CHECK_TRUE / CHECK_TRUE_TEXT">
+    Explicit true check. Equivalent to `CHECK` but uses `(bool)` cast and labels the failure `CHECK_TRUE`.
+
+    ```cpp
+    CHECK_TRUE(sensor.isReady());
+    CHECK_TRUE_TEXT(sensor.isReady(), "sensor did not initialize");
+    ```
+  </Accordion>
+
+  <Accordion title="CHECK_FALSE / CHECK_FALSE_TEXT">
+    Passes when `condition` is false.
+
+    ```cpp
+    CHECK_FALSE(buffer.isFull());
+    CHECK_FALSE_TEXT(buffer.isFull(), "buffer should not be full after reset");
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Equality
+
+<AccordionGroup>
+  <Accordion title="CHECK_EQUAL / CHECK_EQUAL_TEXT">
+    Generic equality check using `operator!=()`. Works with any type that supports `operator!=()` and has a corresponding `StringFrom()` function for failure messages.
+
+    ```cpp
+    CHECK_EQUAL(42, compute());
+    CHECK_EQUAL("hello", getName());   // compares pointers — use STRCMP_EQUAL for strings
+    CHECK_EQUAL_TEXT(Status::OK, result, "unexpected status code");
+    ```
+
+    To make `CHECK_EQUAL` work with a custom type, provide a free function:
+
+    ```cpp
+    SimpleString StringFrom(const MyType& value)
+    {
+        return StringFrom(value.toInt());
+    }
+    ```
+
+    <Warning>
+    When comparing `const char*` values, `CHECK_EQUAL` compares **pointer addresses**, not string contents. Use `STRCMP_EQUAL` to compare C strings by value.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="CHECK_EQUAL_ZERO / CHECK_EQUAL_ZERO_TEXT">
+    Convenience shorthand for `CHECK_EQUAL(0, actual)`.
+
+    ```cpp
+    CHECK_EQUAL_ZERO(errno);
+    CHECK_EQUAL_ZERO_TEXT(rc, "function returned non-zero");
+    ```
+  </Accordion>
+
+  <Accordion title="LONGS_EQUAL / LONGS_EQUAL_TEXT">
+    Compares two values as `long`. Prints both decimal and hex representations on failure.
+
+    ```cpp
+    LONGS_EQUAL(0xFF, byteValue);
+    // failure: expected <255 (0xff)>  but was <0 (0x0)>
+    LONGS_EQUAL_TEXT(expected, actual, "LONGS_EQUAL(...) failed");
+    ```
+  </Accordion>
+
+  <Accordion title="UNSIGNED_LONGS_EQUAL / UNSIGNED_LONGS_EQUAL_TEXT">
+    Compares two values as `unsigned long`.
+
+    ```cpp
+    UNSIGNED_LONGS_EQUAL(0xDEADBEEFUL, address);
+    ```
+  </Accordion>
+
+  <Accordion title="BYTES_EQUAL / BYTES_EQUAL_TEXT">
+    Compares the low 8 bits of two values (masks with `0xFF`). Useful for byte-level protocol testing.
+
+    ```cpp
+    BYTES_EQUAL(0xA5, spi_read());
+    BYTES_EQUAL_TEXT(0xA5, spi_read(), "unexpected byte from SPI");
+    ```
+  </Accordion>
+
+  <Accordion title="SIGNED_BYTES_EQUAL / SIGNED_BYTES_EQUAL_TEXT">
+    Compares two `signed char` values.
+
+    ```cpp
+    SIGNED_BYTES_EQUAL(-1, readSignedByte());
+    SIGNED_BYTES_EQUAL_TEXT(-1, readSignedByte(), "unexpected signed byte");
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## String checks
+
+<AccordionGroup>
+  <Accordion title="STRCMP_EQUAL / STRCMP_EQUAL_TEXT">
+    Compares two `const char*` strings using `strcmp`. Fails if either pointer is null when the other is not.
+
+    ```cpp
+    STRCMP_EQUAL("Hello World!\n", buffer);
+    STRCMP_EQUAL_TEXT("GET", method, "wrong HTTP method");
+    ```
+  </Accordion>
+
+  <Accordion title="STRNCMP_EQUAL / STRNCMP_EQUAL_TEXT">
+    Compares up to `length` characters, equivalent to `strncmp`.
+
+    ```cpp
+    STRNCMP_EQUAL("Hello", greeting, 5);
+    STRNCMP_EQUAL_TEXT("GET /", request, 5, "unexpected request prefix");
+    ```
+  </Accordion>
+
+  <Accordion title="STRCMP_NOCASE_EQUAL / STRCMP_NOCASE_EQUAL_TEXT">
+    Case-insensitive string comparison.
+
+    ```cpp
+    STRCMP_NOCASE_EQUAL("content-type", headerName);
+    ```
+  </Accordion>
+
+  <Accordion title="STRCMP_CONTAINS / STRCMP_CONTAINS_TEXT">
+    Passes when `actual` contains the substring `expected`.
+
+    ```cpp
+    STRCMP_CONTAINS("error", logOutput);
+    STRCMP_CONTAINS_TEXT("error", logOutput, "log did not contain error message");
+    ```
+  </Accordion>
+
+  <Accordion title="STRCMP_NOCASE_CONTAINS / STRCMP_NOCASE_CONTAINS_TEXT">
+    Case-insensitive substring check.
+
+    ```cpp
+    STRCMP_NOCASE_CONTAINS("Content-Type", rawHeaders);
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Numeric
+
+<AccordionGroup>
+  <Accordion title="DOUBLES_EQUAL / DOUBLES_EQUAL_TEXT">
+    Compares two `double` values within a tolerance. The test passes when `|expected - actual| <= threshold`.
+
+    ```cpp
+    DOUBLES_EQUAL(3.14159, computePi(), 0.0001);
+    DOUBLES_EQUAL_TEXT(1.0, normalizedValue, 0.001, "normalization out of range");
+    // failure: expected <3.14159>  but was <3.14>  threshold used was <0.0001>
+    ```
+  </Accordion>
+
+  <Accordion title="LONGLONGS_EQUAL / LONGLONGS_EQUAL_TEXT">
+    Compares two `long long` values. Only available when `CPPUTEST_USE_LONG_LONG` is enabled (on by default for most platforms).
+
+    ```cpp
+    LONGLONGS_EQUAL(1000000000LL * 60, nanoseconds);
+    ```
+  </Accordion>
+
+  <Accordion title="UNSIGNED_LONGLONGS_EQUAL / UNSIGNED_LONGLONGS_EQUAL_TEXT">
+    Compares two `unsigned long long` values. Requires `CPPUTEST_USE_LONG_LONG`.
+
+    ```cpp
+    UNSIGNED_LONGLONGS_EQUAL(0xFFFFFFFFFFFFFFFFULL, mask);
+    ```
+  </Accordion>
+</AccordionGroup>
+
+<Note>
+`LONGLONGS_EQUAL` and `UNSIGNED_LONGLONGS_EQUAL` are compiled in only when `CPPUTEST_USE_LONG_LONG` is `1`. This is the default on most platforms. On platforms without `long long` support the macros compile but immediately fail with a "not supported" message.
+</Note>
+
+## Pointer and memory
+
+<AccordionGroup>
+  <Accordion title="POINTERS_EQUAL / POINTERS_EQUAL_TEXT">
+    Compares two `const void*` values. Both operands are cast to `const void*` before comparison.
+
+    ```cpp
+    POINTERS_EQUAL(expectedBuffer, actualBuffer);
+    POINTERS_EQUAL(nullptr, list.find(99));
+    ```
+  </Accordion>
+
+  <Accordion title="FUNCTIONPOINTERS_EQUAL / FUNCTIONPOINTERS_EQUAL_TEXT">
+    Compares two function pointers by casting both to `void (*)()`.
+
+    ```cpp
+    FUNCTIONPOINTERS_EQUAL(defaultHandler, getHandler());
+    FUNCTIONPOINTERS_EQUAL_TEXT(isr_handler, getISR(), "wrong ISR registered");
+    ```
+  </Accordion>
+
+  <Accordion title="MEMCMP_EQUAL / MEMCMP_EQUAL_TEXT">
+    Compares `size` bytes of two memory regions. On failure prints hex dumps of both regions and the offset of the first differing byte.
+
+    ```cpp
+    unsigned char expected[] = { 0x01, 0x02, 0x03, 0x04 };
+    unsigned char actual[4];
+    fillBuffer(actual);
+
+    MEMCMP_EQUAL(expected, actual, sizeof(expected));
+    // failure: expected <01 02 03 04>
+    //          but was  <01 02 03 05>
+    //          difference starts at position 3
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Bit and enum checks
+
+<AccordionGroup>
+  <Accordion title="BITS_EQUAL / BITS_EQUAL_TEXT">
+    Compares two values bitwise under a mask. Only bits set in `mask` are checked. The size of the comparison is derived from `sizeof(actual)`.
+
+    ```cpp
+    // Check that bits 0 and 1 of the status register are both set
+    BITS_EQUAL(0x03, STATUS_REG, 0x03);
+
+    // Check only the upper byte of a 16-bit register
+    BITS_EQUAL(0xFF00, reg16, 0xFF00);
+    ```
+
+    On failure the output shows binary representations with unmasked bits shown as `x`:
+
+    ```
+    expected <xxxxxxxx 00000011>
+    but was  <xxxxxxxx 00000001>
+    ```
+  </Accordion>
+
+  <Accordion title="ENUMS_EQUAL_INT / ENUMS_EQUAL_INT_TEXT">
+    Compares two enum values by casting both to `int`. Works with both scoped (`enum class`) and unscoped enums.
+
+    ```cpp
+    enum class Color { Red, Green, Blue };
+
+    ENUMS_EQUAL_INT(Color::Green, getBackgroundColor());
+    ```
+  </Accordion>
+
+  <Accordion title="ENUMS_EQUAL_TYPE / ENUMS_EQUAL_TYPE_TEXT">
+    Like `ENUMS_EQUAL_INT` but lets you specify the underlying integer type explicitly. Useful when the enum has an underlying type other than `int`.
+
+    ```cpp
+    enum class Priority : uint8_t { Low = 1, High = 2 };
+
+    ENUMS_EQUAL_TYPE(uint8_t, Priority::High, task.getPriority());
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Comparison operator check
+
+`CHECK_COMPARE(first, relop, second)` evaluates `first relop second` and fails if the result is false. The failure message includes the stringified values and the operator.
+
+```cpp
+CHECK_COMPARE(latency, <, maxLatency);
+CHECK_COMPARE(version, >=, MIN_VERSION);
+// failure: CHECK_COMPARE(150 >= 100) failed
+```
+
+The `_TEXT` variant appends a custom message:
+
+```cpp
+CHECK_COMPARE_TEXT(free_bytes, >, 0, "heap exhausted");
+```
+
+## Failure and early exit
+
+<AccordionGroup>
+  <Accordion title="FAIL / FAIL_TEST">
+    Unconditionally fails the current test with a message. Use `FAIL_TEST` when the name `FAIL` is already defined in your environment.
+
+    ```cpp
+    switch (state) {
+        case RUNNING: break;
+        case STOPPED: break;
+        default:
+            FAIL("unexpected state");
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="TEST_EXIT">
+    Exits the current test immediately **without** recording a failure. Useful when implementing a fake `assert` that should silently stop the test rather than crash the process.
+
+    ```cpp
+    // fake_assert.cpp
+    void myAssertFail(const char* expr, const char* file, int line)
+    {
+        TEST_EXIT;
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Exception check
+
+`CHECK_THROWS(ExceptionType, expression)` verifies that `expression` throws an exception of exactly `ExceptionType`.
+
+```cpp
+CHECK_THROWS(std::out_of_range, vec.at(999));
+CHECK_THROWS(MyException, parseInvalid("???"));
+```
+
+Failure messages:
+
+| Situation | Message |
+|---|---|
+| Nothing thrown | `expected to throw MyException but threw nothing` |
+| Wrong type thrown | `expected to throw MyException but threw a different type` |
+
+<Note>
+`CHECK_THROWS` is only available when `CPPUTEST_HAVE_EXCEPTIONS` is `1`. On platforms that disable exceptions (e.g., some embedded targets) the macro is not defined.
+</Note>
+
+## Printing
+
+`UT_PRINT(text)` writes a message to the test output without affecting the pass/fail result. It records the file and line of the call.
+
+```cpp
+TEST(Cache, LargeDataSet)
+{
+    UT_PRINT("loading 10 000 entries");
+    cache.load(10000);
+    LONGS_EQUAL(10000, cache.size());
+}
+```
+
+`text` can be a `const char*` or a `SimpleString`. Use `StringFromFormat` for formatted output:
+
+```cpp
+UT_PRINT(StringFromFormat("loaded %d entries in %d ms", count, elapsed));
+```
+
+## \_TEXT variants summary
+
+Every assertion macro has a `_TEXT` variant that appends a `"Message: ..."` line to the failure output. This helps distinguish between multiple assertions of the same type within a single test.
+
+<Tabs>
+  <Tab title="Without _TEXT">
+    ```cpp
+    CHECK_EQUAL(200, response.statusCode);
+    CHECK_EQUAL(200, response.statusCode);
+    // failure: expected <200>  but was <404>
+    // (hard to tell which assertion failed)
+    ```
+  </Tab>
+  <Tab title="With _TEXT">
+    ```cpp
+    CHECK_EQUAL_TEXT(200, loginResponse.statusCode,  "login failed");
+    CHECK_EQUAL_TEXT(200, logoutResponse.statusCode, "logout failed");
+    // failure: expected <200>  but was <404>
+    //          Message: logout failed
+    ```
+  </Tab>
+</Tabs>

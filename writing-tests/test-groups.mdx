@@ -1,0 +1,300 @@
+---
+title: "Test groups"
+description: "Organize tests into groups with shared setup and teardown using TEST_GROUP and related macros."
+---
+
+A test group is a struct that every test in the group inherits from. It gives all tests in the group access to shared data members and the `setup()` / `teardown()` lifecycle methods.
+
+## TEST\_GROUP
+
+`TEST_GROUP(groupName)` declares a new test group. Inside the block you can define data members, helper methods, and `setup()` / `teardown()`.
+
+```cpp
+#include "CppUTest/TestHarness.h"
+
+TEST_GROUP(Calculator)
+{
+    int result;
+};
+
+TEST(Calculator, AddsTwoNumbers)
+{
+    result = 1 + 2;
+    LONGS_EQUAL(3, result);
+}
+```
+
+Under the hood `TEST_GROUP(name)` expands to:
+
+```cpp
+struct TEST_GROUP_CppUTestGroupname : public Utest
+```
+
+Every `TEST(name, ...)` in that group creates a subclass of that struct, which means all tests share the members you declare in the group body.
+
+<Note>
+Don't forget the semicolon after the closing brace of a `TEST_GROUP` block.
+</Note>
+
+## TEST\_SETUP and TEST\_TEARDOWN
+
+`TEST_SETUP()` runs before the body of every `TEST` in the group. `TEST_TEARDOWN()` runs after the body, even when the test fails.
+
+```cpp
+TEST_GROUP(Queue)
+{
+    Queue* q;
+
+    TEST_SETUP()
+    {
+        q = new Queue(10);
+    }
+
+    TEST_TEARDOWN()
+    {
+        delete q;
+    }
+};
+
+TEST(Queue, StartsEmpty)
+{
+    CHECK(q->isEmpty());
+}
+
+TEST(Queue, EnqueueIncreasesSize)
+{
+    q->enqueue(42);
+    LONGS_EQUAL(1, q->size());
+}
+```
+
+You can also write `setup()` and `teardown()` as plain virtual overrides — `TEST_SETUP()` and `TEST_TEARDOWN()` are just shorthand macros that expand to `virtual void setup() CPPUTEST_OVERRIDE` and `virtual void teardown() CPPUTEST_OVERRIDE`.
+
+```cpp
+TEST_GROUP(Counter)
+{
+    Counter* c;
+
+    void setup() CPPUTEST_OVERRIDE
+    {
+        c = new Counter();
+    }
+
+    void teardown() CPPUTEST_OVERRIDE
+    {
+        delete c;
+    }
+};
+```
+
+<Tip>
+Memory allocated in `setup()` and freed in `teardown()` is covered by CppUTest's built-in memory leak detector. Any allocation that escapes `teardown()` is reported as a leak after the test.
+</Tip>
+
+## TEST
+
+`TEST(groupName, testName)` defines a single test body.
+
+```cpp
+TEST(Queue, DequeueReturnsFront)
+{
+    q->enqueue(1);
+    q->enqueue(2);
+    LONGS_EQUAL(1, q->dequeue());
+}
+```
+
+The macro creates a class that inherits from the group struct and registers itself automatically with the test runner at static-initialization time — no manual registration is needed.
+
+## IGNORE\_TEST
+
+`IGNORE_TEST(groupName, testName)` marks a test so it is compiled but not executed. The runner reports it as *ignored* rather than as a pass or failure.
+
+```cpp
+IGNORE_TEST(Queue, LargeCapacityNotImplementedYet)
+{
+    // body is compiled but never runs
+    CHECK(q->capacity() > 1000);
+}
+```
+
+You can run ignored tests temporarily by passing `-ri` on the command line:
+
+```bash
+./tests -ri
+```
+
+<Warning>
+`IGNORE_TEST` is intended for temporarily disabling a known-broken test. Don't leave tests ignored indefinitely — a disabled test that is never re-enabled provides no value.
+</Warning>
+
+## TEST\_GROUP\_BASE
+
+`TEST_GROUP_BASE(groupName, baseClass)` works like `TEST_GROUP` but lets you specify a custom base class instead of the default `Utest`. The base class must itself derive from `Utest`.
+
+```cpp
+// Define a reusable base with common helpers
+TEST_BASE(NetworkTestBase)
+{
+    void connectToServer() { /* ... */ }
+    void disconnectFromServer() { /* ... */ }
+};
+
+// Use it as the base for two different groups
+TEST_GROUP_BASE(ClientTests, NetworkTestBase)
+{
+    TEST_SETUP()
+    {
+        connectToServer();
+    }
+
+    TEST_TEARDOWN()
+    {
+        disconnectFromServer();
+    }
+};
+
+TEST_GROUP_BASE(ServerTests, NetworkTestBase)
+{
+    TEST_SETUP()
+    {
+        connectToServer();
+    }
+};
+```
+
+`TEST_BASE(name)` is a convenience macro that declares `struct name : public Utest`.
+
+## IMPORT\_TEST\_GROUP
+
+When your tests are compiled into a static library rather than directly linked into the test executable, the linker may strip unreferenced translation units. `IMPORT_TEST_GROUP` forces the linker to retain a group by creating an external reference to the group's registration symbol.
+
+Call it in your `main.cpp` (or wherever you call `RUN_ALL_TESTS`):
+
+```cpp
+// main.cpp
+#include "CppUTest/CommandLineTestRunner.h"
+
+IMPORT_TEST_GROUP(Queue);
+IMPORT_TEST_GROUP(Calculator);
+
+int main(int argc, char** argv)
+{
+    return RUN_ALL_TESTS(argc, argv);
+}
+```
+
+<Note>
+`IMPORT_TEST_GROUP` is only needed when tests live in a static library. If your test `.cpp` files are linked directly into the test binary you don't need it.
+</Note>
+
+## Multiple groups in one project
+
+Groups are independent of each other. You can spread them across as many files as you like. Each group gets its own `setup` and `teardown`.
+
+<Tabs>
+  <Tab title="queue_test.cpp">
+    ```cpp
+    #include "CppUTest/TestHarness.h"
+    #include "Queue.h"
+
+    TEST_GROUP(Queue)
+    {
+        Queue* q;
+
+        TEST_SETUP()  { q = new Queue(8); }
+        TEST_TEARDOWN() { delete q; }
+    };
+
+    TEST(Queue, StartsEmpty)   { CHECK(q->isEmpty()); }
+    TEST(Queue, EnqueueItem)   { q->enqueue(1); CHECK_FALSE(q->isEmpty()); }
+    ```
+  </Tab>
+  <Tab title="stack_test.cpp">
+    ```cpp
+    #include "CppUTest/TestHarness.h"
+    #include "Stack.h"
+
+    TEST_GROUP(Stack)
+    {
+        Stack* s;
+
+        TEST_SETUP()    { s = new Stack(); }
+        TEST_TEARDOWN() { delete s; }
+    };
+
+    TEST(Stack, PushAndPop)
+    {
+        s->push(42);
+        LONGS_EQUAL(42, s->pop());
+    }
+    ```
+  </Tab>
+  <Tab title="main.cpp">
+    ```cpp
+    #include "CppUTest/CommandLineTestRunner.h"
+
+    int main(int argc, char** argv)
+    {
+        return RUN_ALL_TESTS(argc, argv);
+    }
+    ```
+  </Tab>
+</Tabs>
+
+Run only tests from a specific group with the `-g` flag:
+
+```bash
+./tests -g Queue
+```
+
+## Macro reference
+
+<AccordionGroup>
+  <Accordion title="TEST_GROUP(groupName)">
+    Declares a test group struct that inherits from `Utest`. All `TEST(groupName, ...)` blocks in the same translation unit or linked set inherit from this struct.
+
+    ```cpp
+    #define TEST_GROUP(testGroup) \
+      TEST_GROUP_BASE(testGroup, Utest)
+    ```
+  </Accordion>
+
+  <Accordion title="TEST_GROUP_BASE(groupName, baseClass)">
+    Like `TEST_GROUP` but lets you specify a custom `Utest` subclass as the base.
+
+    ```cpp
+    #define TEST_GROUP_BASE(testGroup, baseclass) \
+      extern int externTestGroup##testGroup; \
+      int externTestGroup##testGroup = 0; \
+      struct TEST_GROUP_##CppUTestGroup##testGroup : public baseclass
+    ```
+  </Accordion>
+
+  <Accordion title="TEST(groupName, testName)">
+    Defines a test body. Creates a class inheriting from the group struct and registers it with the test runner at static-initialization time.
+  </Accordion>
+
+  <Accordion title="IGNORE_TEST(groupName, testName)">
+    Same as `TEST` but registers the test with `IgnoredUtestShell` so the runner skips it and reports it as ignored.
+  </Accordion>
+
+  <Accordion title="TEST_SETUP()">
+    Shorthand for `virtual void setup() CPPUTEST_OVERRIDE`. Called before each test body.
+  </Accordion>
+
+  <Accordion title="TEST_TEARDOWN()">
+    Shorthand for `virtual void teardown() CPPUTEST_OVERRIDE`. Called after each test body.
+  </Accordion>
+
+  <Accordion title="IMPORT_TEST_GROUP(groupName)">
+    Creates an external reference to the group's registration variable, preventing the linker from stripping it when tests are in a static library.
+
+    ```cpp
+    #define IMPORT_TEST_GROUP(testGroup) \
+      extern int externTestGroup##testGroup;\
+      extern int* p##testGroup; \
+      int* p##testGroup = &externTestGroup##testGroup
+    ```
+  </Accordion>
+</AccordionGroup>

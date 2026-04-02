@@ -1,0 +1,78 @@
+---
+title: "Introduction"
+description: "CppUTest is a unit testing and mocking framework for C and C++, designed for test-driven development on embedded and desktop systems."
+---
+
+CppUTest is a lightweight, portable unit testing and mocking framework for C and C++. It was built with test-driven development (TDD) in mind and has become a popular choice for embedded systems projects where memory is constrained and toolchain support varies. CppUTest runs equally well on bare-metal targets, RTOS environments, and standard desktop platforms.
+
+## What is CppUTest?
+
+CppUTest gives you:
+
+- A structured way to group and run tests using `TEST_GROUP` and `TEST`
+- A rich set of assertion macros (`CHECK_EQUAL`, `LONGS_EQUAL`, `STRCMP_EQUAL`, and more)
+- Automatic memory leak detection between every test
+- A mocking framework (`CppUTestExt`) for isolating dependencies
+- A plugin system for extending the test runner
+- Full support for pure C codebases alongside C++
+
+Tests self-register at startup — there is no test list to maintain by hand. The runner discovers all tests automatically when you link the compiled test objects together.
+
+## Two libraries
+
+CppUTest ships as two separate libraries:
+
+| Library | Purpose |
+|---|---|
+| `CppUTest` | Core test framework: `TEST`, `TEST_GROUP`, assertion macros, memory leak detection, the `CommandLineTestRunner` |
+| `CppUTestExt` | Optional extensions: the `mock()` mocking API, `IEEE754ExceptionsPlugin`, `MockSupportPlugin` |
+
+Most projects only need `CppUTest`. Link `CppUTestExt` as well when you need mocking.
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Test macros" icon="flask">
+    `TEST_GROUP`, `TEST`, `IGNORE_TEST`, `TEST_SETUP`, `TEST_TEARDOWN`, and `IMPORT_TEST_GROUP` form the core structure of every test suite.
+  </Card>
+  <Card title="Assertion macros" icon="circle-check">
+    Over 30 assertion macros covering booleans, integers, floats, strings, pointers, bytes, enums, and raw memory comparisons.
+  </Card>
+  <Card title="Memory leak detection" icon="magnifying-glass">
+    Overrides `new`, `delete`, `malloc`, and `free` to record allocations. Reports any heap memory that escapes `teardown()`.
+  </Card>
+  <Card title="Mocking (CppUTestExt)" icon="clone">
+    A full expectation-based mock API for C and C++ code. Set expected calls, parameters, and return values; verify at teardown.
+  </Card>
+  <Card title="Plugin system" icon="puzzle-piece">
+    Insert `TestPlugin` subclasses into the `TestRegistry` to add cross-cutting concerns such as resource cleanup or custom output.
+  </Card>
+  <Card title="C support" icon="c">
+    `TestHarness_c.h` provides C-compatible assertion macros so you can test pure C translation units without any C++ linkage in the code under test.
+  </Card>
+  <Card title="Cross-platform" icon="microchip">
+    Platform layers for GCC, MSVC (Visual Studio), IAR, ARMCC (Keil MDK-ARM), and custom bare-metal targets. Runs on Linux, macOS, Windows, and embedded OSes.
+  </Card>
+  <Card title="CMake integration" icon="cube">
+    First-class CMake support with `FetchContent`, `find_package`, and the `cpputest_discover_tests()` helper for automatic CTest discovery.
+  </Card>
+</CardGroup>
+
+## Origins and license
+
+CppUTest was created by Michael Feathers, James Grenning, and Bas Vodde and is actively maintained by the open-source community on GitHub. The project follows a BSD-3-Clause license, which allows use in commercial, closed-source, and open-source projects with minimal restrictions.
+
+<Note>
+  The project homepage and additional resources are at [cpputest.github.io](https://cpputest.github.io). The source repository is at [github.com/cpputest/cpputest](https://github.com/cpputest/cpputest).
+</Note>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Build from source or integrate via CMake FetchContent, Conan, or vcpkg
+  </Card>
+  <Card title="Quick start" icon="rocket" href="/quickstart">
+    Write and run your first test in minutes with a complete worked example
+  </Card>
+</CardGroup>

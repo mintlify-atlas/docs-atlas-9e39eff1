@@ -1,0 +1,371 @@
+---
+title: "Command-line reference"
+description: "All command-line flags accepted by a CppUTest test runner binary, plus the CommandLineTestRunner::RunAllTests API."
+---
+
+## `CommandLineTestRunner::RunAllTests`
+
+```cpp
+static int RunAllTests(int ac, const char* const* av);
+static int RunAllTests(int ac, char** av);
+```
+
+Parses `av`, applies the requested filters and output format, runs all registered tests, and returns the number of failures (0 on full pass).
+
+```cpp
+#include "CppUTest/CommandLineTestRunner.h"
+
+int main(int ac, char** av)
+{
+    return CommandLineTestRunner::RunAllTests(ac, av);
+}
+```
+
+You can also use the `RUN_ALL_TESTS(ac, av)` macro or `CPPUTEST_DEFAULT_MAIN` from `UtestMacros.h` as shorthand.
+
+---
+
+## Flags
+
+### Output format
+
+| Flag | Description |
+|------|-------------|
+| `-v` | Verbose — print each test name and duration as it runs |
+| `-vv` | Very verbose — print additional internal information during the run |
+| `-c` | Colorize console output (green = pass, red = fail) |
+| `-ojunit` | Write results in JUnit XML format (one file per test group, named `cpputest_<Group>.xml`) |
+| `-oteamcity` | Write TeamCity service messages to stdout |
+| `-onormal` / `-oeclipse` | Explicit console output (default; equivalent to each other) |
+| `-k <packageName>` | Set the package name in JUnit XML output (used for CI classification) |
+
+### Test selection and filtering
+
+| Flag | Description |
+|------|-------------|
+| `-g <group>` | Run only tests whose group name **contains** `<group>` |
+| `-sg <group>` | Run only tests whose group name **exactly matches** `<group>` |
+| `-xg <group>` | Exclude tests whose group name contains `<group>` |
+| `-xsg <group>` | Exclude tests whose group name exactly matches `<group>` |
+| `-n <name>` | Run only tests whose test name **contains** `<name>` |
+| `-sn <name>` | Run only tests whose test name **exactly matches** `<name>` |
+| `-xn <name>` | Exclude tests whose test name contains `<name>` |
+| `-xsn <name>` | Exclude tests whose test name exactly matches `<name>` |
+| `-t <group>.<name>` | Run only tests matching both group and name (substring) |
+| `-st <group>.<name>` | Run only tests matching both group and name (exact) |
+| `-xt <group>.<name>` | Exclude tests matching group and name (substring) |
+| `-xst <group>.<name>` | Exclude tests matching group and name (exact) |
+| `-ri` | Run ignored tests as if they are not ignored |
+| `"TEST(group, name)"` | Run exactly the named test (copy-paste from `-v` output) |
+| `"IGNORE_TEST(group, name)"` | Run the named ignored test by exact match |
+
+### Test execution control
+
+| Flag | Description |
+|------|-------------|
+| `-r[#]` | Repeat all tests `#` times (default 2 when `#` is omitted). Useful for detecting lazy-initialization leaks |
+| `-s [<seed>]` | Shuffle test execution order; seed is optional (printed when auto-chosen so you can reproduce it) |
+| `-b` | Reverse the normal test execution order |
+| `-f` | Crash on first test failure (instead of recording and continuing) — useful with a debugger |
+| `-p` | Run each test in a separate process |
+| `-e` / `-ci` | Do not rethrow unexpected exceptions on failure (continuous integration mode) |
+
+### Query flags (no tests run)
+
+| Flag | Description |
+|------|-------------|
+| `-h` | Print the full help text and exit |
+| `-lg` | List all test group names, separated by spaces, then exit |
+| `-ln` | List all tests as `group.name`, separated by spaces, then exit |
+| `-ll` | List all tests as `group.name.file.line`, separated by spaces, then exit |
+
+<Note>
+Pass `-h` at runtime to see the definitive, up-to-date list of all flags. Additional flags may be registered by `TestPlugin` instances installed before `RunAllTests` is called.
+</Note>
+
+---
+
+## Flag details
+
+<AccordionGroup>
+  <Accordion title="-h: help">
+
+Prints the full built-in help text to stdout and exits without running tests.
+
+```bash
+./tests -h
+```
+
+  </Accordion>
+
+  <Accordion title="-v and -vv: verbosity">
+
+`-v` prints each test group and name as it runs, along with its duration in milliseconds.
+
+```bash
+./tests -v
+```
+
+```
+TEST(MyGroup, Addition) - 0 ms
+TEST(MyGroup, Subtraction) - 0 ms
+OK (2 tests, 2 ran, 4 checks, 0 ignored, 0 filtered out, 0 ms)
+```
+
+`-vv` enables very verbose mode, printing internal CppUTest information during the run.
+
+```bash
+./tests -vv
+```
+
+  </Accordion>
+
+  <Accordion title="-c: color">
+
+Colorizes console output. Passing tests and the summary print in green; failing tests print in red.
+
+```bash
+./tests -c
+```
+
+  </Accordion>
+
+  <Accordion title="-r: repeat">
+
+Runs the entire test suite `#` times in sequence. If `#` is omitted, the suite runs twice.
+
+```bash
+./tests -r3    # run three times
+./tests -r     # run twice (default when # omitted)
+```
+
+<Tip>
+Run with `-r` when chasing memory leaks. If a leak appears only on the first pass and not on the second, it is likely due to lazy initialization of statics rather than a real leak.
+</Tip>
+
+  </Accordion>
+
+  <Accordion title="-s: shuffle">
+
+Randomizes test execution order. The seed is printed so you can reproduce a specific order.
+
+```bash
+./tests -s         # random seed chosen automatically
+./tests -s42       # use seed 42
+```
+
+Example output with auto seed:
+
+```
+Randomizing test order with seed: 1714
+```
+
+To reproduce:
+
+```bash
+./tests -s1714
+```
+
+  </Accordion>
+
+  <Accordion title="-b: reverse">
+
+Runs tests in the reverse of their normal registration order.
+
+```bash
+./tests -b
+```
+
+  </Accordion>
+
+  <Accordion title="-ri: run ignored">
+
+Runs tests registered with `IGNORE_TEST` as if the ignore flag were not present.
+
+```bash
+./tests -ri
+```
+
+  </Accordion>
+
+  <Accordion title="-g, -sg, -xg, -xsg: group filters">
+
+| Flag | Behaviour |
+|------|-----------|
+| `-g <group>` | Run tests whose group name contains `<group>` |
+| `-sg <group>` | Run tests whose group name exactly equals `<group>` |
+| `-xg <group>` | Exclude tests whose group name contains `<group>` |
+| `-xsg <group>` | Exclude tests whose group name exactly equals `<group>` |
+
+```bash
+./tests -g Parser          # substring match
+./tests -sg ParserGroup    # exact match
+./tests -xg Slow           # exclude groups containing "Slow"
+```
+
+  </Accordion>
+
+  <Accordion title="-n, -sn, -xn, -xsn: name filters">
+
+| Flag | Behaviour |
+|------|-----------|
+| `-n <name>` | Run tests whose name contains `<name>` |
+| `-sn <name>` | Run tests whose name exactly equals `<name>` |
+| `-xn <name>` | Exclude tests whose name contains `<name>` |
+| `-xsn <name>` | Exclude tests whose name exactly equals `<name>` |
+
+```bash
+./tests -n HandleNull      # substring match
+./tests -g Parser -n Error # combine group and name filters
+```
+
+  </Accordion>
+
+  <Accordion title="-t, -st, -xt, -xst: group.name filters">
+
+Combine group and test name into a single dotted argument for more precise selection.
+
+| Flag | Behaviour |
+|------|-----------|
+| `-t <group>.<name>` | Run tests matching both group and name (substring) |
+| `-st <group>.<name>` | Run tests matching both group and name (exact) |
+| `-xt <group>.<name>` | Exclude tests matching group and name (substring) |
+| `-xst <group>.<name>` | Exclude tests matching group and name (exact) |
+
+```bash
+./tests -st Parser.HandleNull
+```
+
+You can also copy a line from `-v` output directly onto the command line:
+
+```bash
+./tests "TEST(Parser, HandleNull)"
+./tests "IGNORE_TEST(Parser, SkippedCase)"
+```
+
+  </Accordion>
+
+  <Accordion title="-f: crash on fail">
+
+Instead of recording a failure and continuing, the process crashes at the point of the first failure. Useful when attached to a debugger.
+
+```bash
+gdb -ex run --args ./tests -f
+```
+
+  </Accordion>
+
+  <Accordion title="-p: separate process">
+
+Runs each test in a separate forked process. Useful for catching tests that crash the process or corrupt global state.
+
+```bash
+./tests -p
+```
+
+  </Accordion>
+
+  <Accordion title="-e and -ci: exception handling">
+
+By default CppUTest rethrows unexpected exceptions so the process crashes, making them easy to catch in a debugger. `-e` (or its alias `-ci`) disables this: unexpected exceptions are caught and reported as test failures instead.
+
+```bash
+./tests -ci   # CI-friendly: unexpected exceptions → test failure
+./tests -e    # equivalent
+```
+
+  </Accordion>
+
+  <Accordion title="-ojunit and -oteamcity: output formats">
+
+`-ojunit` writes one JUnit-compatible XML file per test group to the current directory. Use `-k` to set the package name attribute in the XML.
+
+```bash
+./tests -ojunit
+./tests -ojunit -k com.myproject
+```
+
+`-oteamcity` emits TeamCity service messages to stdout so the CI build agent can display real-time results.
+
+```bash
+./tests -oteamcity
+```
+
+  </Accordion>
+
+  <Accordion title="-lg, -ln, -ll: list tests">
+
+Query flags that print test information and exit without running tests.
+
+| Flag | Output |
+|------|--------|
+| `-lg` | Space-separated list of group names |
+| `-ln` | Space-separated list of `group.name` pairs |
+| `-ll` | Space-separated list of `group.name.file.line` entries |
+
+```bash
+./tests -lg
+./tests -ln
+./tests -ll
+```
+
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Typical invocations
+
+<CodeGroup>
+
+```bash Default run
+./tests
+```
+
+```bash Verbose with color
+./tests -v -c
+```
+
+```bash Filter by group and name
+./tests -g Network -n Timeout
+```
+
+```bash Shuffle and repeat for leak detection
+./tests -s -r2
+```
+
+```bash JUnit output for CI with package name
+./tests -ojunit -k com.myproject
+```
+
+```bash List all tests without running
+./tests -ln
+```
+
+```bash Crash on fail with debugger
+gdb -ex run --args ./tests -f
+```
+
+</CodeGroup>
+
+---
+
+## Integrating with a `TestPlugin`
+
+Plugins can add custom flags. Install them before calling `RunAllTests`:
+
+```cpp
+#include "CppUTest/CommandLineTestRunner.h"
+#include "CppUTest/TestRegistry.h"
+
+int main(int ac, char** av)
+{
+    MyCustomPlugin plugin;
+    TestRegistry::getCurrentRegistry()->installPlugin(&plugin);
+
+    int result = CommandLineTestRunner::RunAllTests(ac, av);
+
+    TestRegistry::getCurrentRegistry()->resetPlugins();
+    return result;
+}
+```

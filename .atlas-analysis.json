@@ -1,0 +1,106 @@
+{
+  "projectType": "framework",
+  "projectName": "CppUTest",
+  "projectDescription": "A unit testing and mocking framework for C and C++ with built-in memory leak detection, designed for test-driven development on embedded and desktop platforms.",
+  "theme": "aspen",
+  "primaryColor": "#E4323B",
+  "lightColor": null,
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": ["introduction", "installation", "quickstart"]
+          },
+          {
+            "group": "Writing Tests",
+            "pages": [
+              "writing-tests/test-groups",
+              "writing-tests/assertions",
+              "writing-tests/c-support"
+            ]
+          },
+          {
+            "group": "Mocking",
+            "pages": [
+              "mocking/overview",
+              "mocking/expected-calls",
+              "mocking/return-values"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "advanced/memory-leak-detection",
+              "advanced/plugins",
+              "advanced/test-output"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "API Reference",
+            "pages": [
+              "reference/test-macros",
+              "reference/assertion-macros",
+              "reference/mock-api",
+              "reference/command-line"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "TEST_GROUP and TEST macros for organizing and defining tests in C and C++",
+    "Rich set of assertion macros (CHECK, CHECK_EQUAL, LONGS_EQUAL, STRCMP_EQUAL, DOUBLES_EQUAL, etc.)",
+    "Built-in automatic memory leak detection using overridden new/delete and malloc/free",
+    "Powerful mocking framework (CppUTestExt) with expectOneCall, andReturnValue, withParameter",
+    "Plugin system (TestPlugin) for extending test lifecycle with pre/post test hooks",
+    "Pure C testing support via TestHarness_c.h with C-compatible CHECK macros",
+    "Multiple build system integrations: Autotools, CMake (FetchContent, find_package), Conan, vcpkg",
+    "Cross-platform support including GCC, MSVC, IAR, ARMCC, and embedded targets",
+    "Command-line test filtering, verbose output, JUnit XML and TeamCity output formats",
+    "Ordered test execution via TEST_ORDERED macro in CppUTestExt"
+  ],
+  "publicApiSurface": [
+    "TEST(group, name)",
+    "TEST_GROUP(group)",
+    "TEST_SETUP() / TEST_TEARDOWN()",
+    "IGNORE_TEST(group, name)",
+    "IMPORT_TEST_GROUP(group)",
+    "CHECK(condition)",
+    "CHECK_EQUAL(expected, actual)",
+    "CHECK_TRUE(condition) / CHECK_FALSE(condition)",
+    "LONGS_EQUAL(expected, actual)",
+    "BYTES_EQUAL(expected, actual)",
+    "POINTERS_EQUAL(expected, actual)",
+    "DOUBLES_EQUAL(expected, actual, tolerance)",
+    "STRCMP_EQUAL(expected, actual)",
+    "MEMCMP_EQUAL(expected, actual, size)",
+    "BITS_EQUAL(expected, actual, mask)",
+    "ENUMS_EQUAL_INT(expected, actual)",
+    "FAIL(text)",
+    "TEST_EXIT",
+    "CHECK_THROWS(expected, expression)",
+    "RUN_ALL_TESTS(ac, av)",
+    "CommandLineTestRunner::RunAllTests(ac, av)",
+    "mock().expectOneCall(functionName)",
+    "mock().actualCall(functionName)",
+    "MockExpectedCall::withParameter(name, value)",
+    "MockExpectedCall::andReturnValue(value)",
+    "mock().checkExpectations()",
+    "mock().clear()",
+    "MockSupportPlugin",
+    "TestPlugin::preTestAction / postTestAction",
+    "TestRegistry::getCurrentRegistry()->installPlugin(plugin)",
+    "TEST_C / TEST_GROUP_C_WRAPPER (C language support)",
+    "TEST_ORDERED(group, name, level)"
+  ]
+}

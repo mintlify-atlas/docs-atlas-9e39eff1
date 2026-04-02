@@ -1,0 +1,129 @@
+---
+title: Memory leak detection
+description: How CppUTest automatically detects memory leaks in your tests, and how to control detection behavior for intentionally leaky code.
+---
+
+CppUTest tracks allocations around every test and fails any test that leaves memory unreleased. This page explains how the detection works, how to wire it into your build, and how to handle cases where leaks are expected.
+
+## How detection works
+
+<Steps>
+  <Step title="Checkpoint before setup()">
+    Before `setup()` runs, the memory leak detector records the current allocation state.
+  </Step>
+  <Step title="Test and teardown run">
+    The test body executes, then `teardown()` is called. Any cleanup your code does happens here.
+  </Step>
+  <Step title="Checkpoint after teardown()">
+    After `teardown()` completes, the detector takes a second checkpoint and compares it to the first. Any net allocations that were not freed are reported as leaks and the test fails.
+  </Step>
+</Steps>
+
+<Note>
+A test that fails and leaves allocated memory behind will report a leak. Chase memory leaks only after other test failures have been resolved — the leak may be a consequence of an earlier assertion failure interrupting cleanup.
+</Note>
+
+## Enabling file and line information
+
+By default the detector counts allocations, but without source-level macros it cannot report which file and line number triggered the leak. Two header files replace the standard allocation functions with instrumented versions.
+
+<Tabs>
+  <Tab title="C++ (new/delete)">
+    `MemoryLeakDetectorNewMacros.h` redefines `operator new` to pass `__FILE__` and `__LINE__` to the detector.
+
+    Add to your Makefile:
+
+    ```makefile
+    CXXFLAGS += -include $(CPPUTEST_HOME)/include/CppUTest/MemoryLeakDetectorNewMacros.h
+    ```
+
+    This macro expansion is active only when `CPPUTEST_USE_MEM_LEAK_DETECTION` is set and the file is compiled as C++. If you have your own `operator new` overloads, include those headers **before** this file, or `#undef operator new` first.
+
+    <Warning>
+    STL headers also override `operator new`. Include any STL headers before `MemoryLeakDetectorNewMacros.h` to avoid conflicts.
+    </Warning>
+  </Tab>
+  <Tab title="C (malloc/free)">
+    `MemoryLeakDetectorMallocMacros.h` redefines `malloc`, `calloc`, `realloc`, and `free` to pass location information to the detector.
+
+    Add to your Makefile:
+
+    ```makefile
+    CFLAGS += -include $(CPPUTEST_HOME)/include/CppUTest/MemoryLeakDetectorMallocMacros.h
+    ```
+
+    When `CPPUTEST_HAVE_STRDUP` is defined, `strdup` and `strndup` are also instrumented.
+  </Tab>
+</Tabs>
+
+### Full Makefile example
+
+```makefile
+CPPUTEST_HOME = /usr/local
+
+CPPFLAGS  += -I$(CPPUTEST_HOME)/include
+CXXFLAGS  += -include $(CPPUTEST_HOME)/include/CppUTest/MemoryLeakDetectorNewMacros.h
+CFLAGS    += -include $(CPPUTEST_HOME)/include/CppUTest/MemoryLeakDetectorMallocMacros.h
+LD_LIBRARIES = -L$(CPPUTEST_HOME)/lib -lCppUTest -lCppUTestExt
+```
+
+## Ignoring leaks in a test
+
+Some code intentionally retains memory — caches, singletons, and similar constructs. Use `EXPECT_N_LEAKS(n)` to tell the detector that exactly `n` allocations will remain at the end of the test.
+
+```cpp
+TEST(MemoryLeakWarningTest, Ignore1)
+{
+    EXPECT_N_LEAKS(1);
+    char* arrayToLeak1 = new char[100];
+}
+```
+
+To suppress all leak warnings for a test:
+
+```cpp
+TEST(MemoryLeakWarningTest, IgnoreAll)
+{
+    IGNORE_ALL_LEAKS_IN_TEST();
+    // allocate freely, no leak check will run
+}
+```
+
+Both macros call through to `MemoryLeakWarningPlugin::getFirstPlugin()`. They are no-ops when no plugin is installed.
+
+## Spotting lazy-initialization false positives
+
+Some standard library implementations allocate memory on first use and hold it until after `main`. This appears as a leak on the first run but not on subsequent runs.
+
+Use the `-r` flag to run the test suite twice:
+
+```bash
+./AllTests -r
+```
+
+If the first run shows leaks and the second run does not, the allocation is a lazy-initialization side effect, not a real leak. If both runs show the same leaks, the leak is genuine.
+
+## Restoring global pointers with SetPointerPlugin
+
+Production code sometimes uses global or static pointers that tests modify. `SetPointerPlugin` restores those pointers after each test without requiring manual cleanup in `teardown()`.
+
+```cpp
+#include "CppUTest/TestPlugin.h"
+
+// In your test file:
+int* globalPointer = nullptr;
+
+TEST_GROUP(MyGroup)
+{
+    void setup() override
+    {
+        UT_PTR_SET(globalPointer, new int(42));
+    }
+};
+```
+
+`UT_PTR_SET(a, b)` stores the original value of `a` and assigns `b` to it. After `teardown()`, `SetPointerPlugin` restores the original value automatically.
+
+<Tip>
+`SetPointerPlugin` supports up to 32 saved pointers per test (`SetPointerPlugin::MAX_SET`). If you need more, save and restore pointers manually in `teardown()`.
+</Tip>

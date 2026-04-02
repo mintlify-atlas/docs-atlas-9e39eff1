@@ -1,0 +1,449 @@
+---
+title: "Testing C code"
+description: "How to test pure C code with CppUTest's C-compatible macros, wrapper pattern, and memory leak detection API."
+---
+
+CppUTest is written in C++ and its test runner is a C++ program. Testing C code requires bridging the language boundary without violating C linkage rules. This page explains the tools CppUTest provides for that purpose.
+
+## The challenge
+
+C header files often use names that are reserved keywords in C++ (`class`, `new`, `delete`, `bool`, etc.), and the C++ linker mangles symbol names differently than the C linker. Including a C header directly in a `.cpp` file without telling the compiler about the C linkage will cause linker errors for symbols that the C compiler actually exported.
+
+## Wrapping C headers with `extern "C"`
+
+Enclose every C header inclusion and C symbol declaration inside `extern "C"`:
+
+```cpp
+// my_module_test.cpp
+extern "C" {
+    #include "my_module.h"
+
+    // External C variables declared in the module
+    extern int g_moduleState;
+}
+```
+
+If a C header uses a C++ keyword as an identifier you can temporarily redefine it:
+
+```cpp
+extern "C" {
+    #define bool helloBool
+    #include "legacy_module.h"
+    #undef bool
+}
+```
+
+## TestHarness\_c.h
+
+`<CppUTest/TestHarness_c.h>` is a **C-compatible header** — it can be included in `.c` files. It provides:
+
+- Assertion macros that call through to the C++ test framework via `extern "C"` functions.
+- `TEST_C`, `IGNORE_TEST_C`, `TEST_GROUP_C_SETUP`, and `TEST_GROUP_C_TEARDOWN` for writing test bodies in `.c` files.
+- `cpputest_malloc` / `cpputest_free` and friends for memory leak detection from C code.
+
+<Warning>
+When including `TestHarness_c.h` in a `.cpp` file you must wrap the include in `extern "C"`, because the header is designed for C, not C++.
+</Warning>
+
+## C assertion macros
+
+These macros mirror the C++ macros but call `extern "C"` functions so they compile cleanly in `.c` files.
+
+### Boolean
+
+| Macro | Description |
+|---|---|
+| `CHECK_C(condition)` | Passes when `condition` is non-zero |
+| `CHECK_C_TEXT(condition, text)` | Same with a custom failure message |
+
+```c
+CHECK_C(ptr != NULL);
+CHECK_C_TEXT(rc == 0, "expected zero return code");
+```
+
+### Integer equality
+
+| Macro | Description |
+|---|---|
+| `CHECK_EQUAL_C_INT(expected, actual)` | Compares `int` values |
+| `CHECK_EQUAL_C_UINT(expected, actual)` | Compares `unsigned int` values |
+| `CHECK_EQUAL_C_LONG(expected, actual)` | Compares `long` values |
+| `CHECK_EQUAL_C_ULONG(expected, actual)` | Compares `unsigned long` values |
+| `CHECK_EQUAL_C_LONGLONG(expected, actual)` | Compares `long long` (requires `CPPUTEST_USE_LONG_LONG`) |
+| `CHECK_EQUAL_C_ULONGLONG(expected, actual)` | Compares `unsigned long long` (requires `CPPUTEST_USE_LONG_LONG`) |
+| `CHECK_EQUAL_C_BOOL(expected, actual)` | Compares boolean values (as `int`) |
+
+All have `_TEXT` variants, e.g. `CHECK_EQUAL_C_INT_TEXT(expected, actual, text)`.
+
+```c
+CHECK_EQUAL_C_INT(42, compute());
+CHECK_EQUAL_C_UINT(0xDEADBEEFU, address);
+CHECK_EQUAL_C_BOOL(1, isInitialized());
+```
+
+### Character and byte equality
+
+| Macro | Description |
+|---|---|
+| `CHECK_EQUAL_C_CHAR(expected, actual)` | Compares `char` values |
+| `CHECK_EQUAL_C_UBYTE(expected, actual)` | Compares `unsigned char` values |
+| `CHECK_EQUAL_C_SBYTE(expected, actual)` | Compares `signed char` values |
+
+```c
+CHECK_EQUAL_C_CHAR('A', receivedByte());
+CHECK_EQUAL_C_UBYTE(0xA5, spiRead());
+CHECK_EQUAL_C_SBYTE(-3, readSignedSensor());
+```
+
+### String, pointer, memory, and bits
+
+| Macro | Description |
+|---|---|
+| `CHECK_EQUAL_C_STRING(expected, actual)` | Compares `const char*` via `strcmp` |
+| `CHECK_EQUAL_C_POINTER(expected, actual)` | Compares `const void*` values |
+| `CHECK_EQUAL_C_MEMCMP(expected, actual, size)` | Byte-by-byte comparison |
+| `CHECK_EQUAL_C_BITS(expected, actual, mask)` | Bitwise comparison under a mask |
+| `CHECK_EQUAL_C_REAL(expected, actual, threshold)` | Floating-point comparison within a threshold |
+
+```c
+CHECK_EQUAL_C_STRING("GET", method);
+CHECK_EQUAL_C_POINTER(NULL, list_find(list, 999));
+
+unsigned char expected[] = { 0x01, 0x02, 0x03 };
+unsigned char actual[3];
+readFrame(actual);
+CHECK_EQUAL_C_MEMCMP(expected, actual, 3);
+
+CHECK_EQUAL_C_BITS(0x03, STATUS_REG, 0x03);
+CHECK_EQUAL_C_REAL(3.14, computePi(), 0.01);
+```
+
+### Unconditional failure
+
+```c
+FAIL_C();                        // fails with no message
+FAIL_TEXT_C("unexpected state"); // fails with a message
+```
+
+## Writing tests in `.c` files
+
+The `TEST_C` / `IGNORE_TEST_C` / `TEST_GROUP_C_SETUP` / `TEST_GROUP_C_TEARDOWN` macros let you write the test logic in a plain `.c` file. A corresponding `.cpp` wrapper file registers the tests with the C++ runner.
+
+### Pattern overview
+
+<Steps>
+  <Step title="Write the C module under test">
+    Keep your production C source as-is.
+
+    ```c
+    /* counter.c */
+    #include "counter.h"
+
+    static int count = 0;
+
+    void counter_reset(void)  { count = 0; }
+    void counter_increment(void) { count++; }
+    int  counter_get(void)    { return count; }
+    ```
+
+    ```c
+    /* counter.h */
+    #ifndef COUNTER_H
+    #define COUNTER_H
+    void counter_reset(void);
+    void counter_increment(void);
+    int  counter_get(void);
+    #endif
+    ```
+  </Step>
+
+  <Step title="Write test bodies in a .c file">
+    Include `TestHarness_c.h` and use the C macros:
+
+    ```c
+    /* counter_test.c */
+    #include "CppUTest/TestHarness_c.h"
+    #include "counter.h"
+
+    TEST_GROUP_C_SETUP(Counter)
+    {
+        counter_reset();
+    }
+
+    TEST_GROUP_C_TEARDOWN(Counter)
+    {
+        /* nothing to clean up */
+    }
+
+    TEST_C(Counter, StartsAtZero)
+    {
+        CHECK_EQUAL_C_INT(0, counter_get());
+    }
+
+    TEST_C(Counter, IncrementIncreasesCount)
+    {
+        counter_increment();
+        counter_increment();
+        CHECK_EQUAL_C_INT(2, counter_get());
+    }
+
+    IGNORE_TEST_C(Counter, NotImplementedYet)
+    {
+        /* skipped */
+    }
+    ```
+  </Step>
+
+  <Step title="Write the C++ wrapper file">
+    The wrapper uses `TEST_GROUP_C_WRAPPER`, `TEST_C_WRAPPER`, and `IGNORE_TEST_C_WRAPPER` to bridge the C test bodies into the C++ test runner:
+
+    ```cpp
+    /* counter_test_wrapper.cpp */
+    #include "CppUTest/TestHarness.h"
+
+    extern "C" {
+        #include "CppUTest/TestHarness_c.h"
+    }
+
+    TEST_GROUP_C_WRAPPER(Counter)
+    {
+        TEST_GROUP_C_SETUP_WRAPPER(Counter)
+        TEST_GROUP_C_TEARDOWN_WRAPPER(Counter)
+    };
+
+    TEST_C_WRAPPER(Counter, StartsAtZero)
+    TEST_C_WRAPPER(Counter, IncrementIncreasesCount)
+    IGNORE_TEST_C_WRAPPER(Counter, NotImplementedYet)
+    ```
+  </Step>
+
+  <Step title="Provide a main and build">
+    ```cpp
+    /* main.cpp */
+    #include "CppUTest/CommandLineTestRunner.h"
+
+    int main(int argc, char** argv)
+    {
+        return RUN_ALL_TESTS(argc, argv);
+    }
+    ```
+
+    CMake example:
+
+    ```cmake
+    add_executable(counter_tests
+        main.cpp
+        counter_test_wrapper.cpp
+        counter_test.c
+        counter.c
+    )
+    target_link_libraries(counter_tests PRIVATE CppUTest::CppUTest)
+    ```
+  </Step>
+</Steps>
+
+### How the wrapper macros expand
+
+| C file macro | What it declares |
+|---|---|
+| `TEST_GROUP_C_SETUP(Group)` | `void group_Group_setup_wrapper_c(void)` |
+| `TEST_GROUP_C_TEARDOWN(Group)` | `void group_Group_teardown_wrapper_c(void)` |
+| `TEST_C(Group, Name)` | `void test_Group_Name_wrapper_c(void)` |
+| `IGNORE_TEST_C(Group, Name)` | `void ignore_Group_Name_wrapper_c(void)` |
+
+| C++ file macro | What it generates |
+|---|---|
+| `TEST_GROUP_C_WRAPPER(Group)` | `extern "C"` declarations + `TEST_GROUP(Group)` |
+| `TEST_GROUP_C_SETUP_WRAPPER(Group)` | `setup()` that calls the C setup function |
+| `TEST_GROUP_C_TEARDOWN_WRAPPER(Group)` | `teardown()` that calls the C teardown function |
+| `TEST_C_WRAPPER(Group, Name)` | `TEST(Group, Name)` that calls the C test function |
+| `IGNORE_TEST_C_WRAPPER(Group, Name)` | `IGNORE_TEST(Group, Name)` that calls the C body |
+
+## Memory leak detection from C
+
+CppUTest's memory leak detector works by intercepting `new`/`delete` in C++. For C code you use the `cpputest_*` allocation functions instead:
+
+```c
+#include "CppUTest/TestHarness_c.h"
+
+void* buf      = cpputest_malloc(256);
+char* copy     = cpputest_strdup("hello");
+char* partial  = cpputest_strndup("hello world", 5);
+void* zeroed   = cpputest_calloc(10, sizeof(int));
+void* resized  = cpputest_realloc(buf, 512);
+cpputest_free(resized);
+cpputest_free(copy);
+cpputest_free(partial);
+cpputest_free(zeroed);
+```
+
+Any allocation made with `cpputest_malloc` that is not freed by the end of `teardown()` is reported as a memory leak.
+
+### Redirecting `malloc` globally
+
+Rather than changing every call site you can redirect the standard allocators to the CppUTest versions via compiler defines. Add these flags to your C compilation:
+
+```bash
+-Dmalloc=cpputest_malloc
+-Dfree=cpputest_free
+-Dcalloc=cpputest_calloc
+-Drealloc=cpputest_realloc
+```
+
+Or include the provided macro header:
+
+```makefile
+CFLAGS += -include $(CPPUTEST_HOME)/include/CppUTest/MemoryLeakDetectorMallocMacros.h
+```
+
+### Simulating out-of-memory conditions
+
+The C API exposes helpers for testing how your code handles allocation failures:
+
+```c
+/* Force all subsequent cpputest_malloc calls to return NULL */
+cpputest_malloc_set_out_of_memory();
+
+void* p = cpputest_malloc(100);
+CHECK_C(p == NULL);
+
+cpputest_malloc_set_not_out_of_memory();
+
+/* Fail after N successful allocations */
+cpputest_malloc_set_out_of_memory_countdown(2);
+void* a = cpputest_malloc(10);   /* succeeds */
+void* b = cpputest_malloc(10);   /* succeeds */
+void* c = cpputest_malloc(10);   /* returns NULL */
+CHECK_C(a != NULL);
+CHECK_C(b != NULL);
+CHECK_C(c == NULL);
+cpputest_malloc_set_not_out_of_memory();
+cpputest_free(a);
+cpputest_free(b);
+
+/* Count allocations */
+cpputest_malloc_count_reset();
+void* x = cpputest_malloc(4);
+void* y = cpputest_malloc(4);
+cpputest_free(x);
+cpputest_free(y);
+CHECK_EQUAL_C_INT(2, cpputest_malloc_get_count());
+```
+
+## PUNUSED — suppressing unused-parameter warnings in C stubs
+
+In C++ you can suppress an unused-parameter warning by omitting the parameter name. In C the name is required. The `PUNUSED` macro handles this portably:
+
+```c
+/* Without PUNUSED — warning on GCC/clang */
+void stub_handler(void* context)
+{
+    (void)context; /* manual suppression */
+}
+
+/* With PUNUSED */
+void stub_handler(void* PUNUSED(context))
+{
+    /* no warning, no cast needed */
+}
+```
+
+On GCC and clang `PUNUSED(x)` expands to `PUNUSED_x __attribute__((unused))`. On other compilers it expands to `x`.
+
+## Complete example
+
+<CodeGroup>
+
+```c counter.c
+#include "counter.h"
+
+static int count = 0;
+
+void counter_reset(void)     { count = 0; }
+void counter_increment(void) { count++; }
+int  counter_get(void)       { return count; }
+```
+
+```c counter.h
+#ifndef COUNTER_H
+#define COUNTER_H
+
+void counter_reset(void);
+void counter_increment(void);
+int  counter_get(void);
+
+#endif
+```
+
+```c counter_test.c
+#include "CppUTest/TestHarness_c.h"
+#include "counter.h"
+
+TEST_GROUP_C_SETUP(Counter)
+{
+    counter_reset();
+}
+
+TEST_GROUP_C_TEARDOWN(Counter)
+{
+    /* nothing */
+}
+
+TEST_C(Counter, StartsAtZero)
+{
+    CHECK_EQUAL_C_INT(0, counter_get());
+}
+
+TEST_C(Counter, IncrementTwice)
+{
+    counter_increment();
+    counter_increment();
+    CHECK_EQUAL_C_INT(2, counter_get());
+}
+```
+
+```cpp counter_test_wrapper.cpp
+#include "CppUTest/TestHarness.h"
+
+extern "C" {
+    #include "CppUTest/TestHarness_c.h"
+}
+
+TEST_GROUP_C_WRAPPER(Counter)
+{
+    TEST_GROUP_C_SETUP_WRAPPER(Counter)
+    TEST_GROUP_C_TEARDOWN_WRAPPER(Counter)
+};
+
+TEST_C_WRAPPER(Counter, StartsAtZero)
+TEST_C_WRAPPER(Counter, IncrementTwice)
+```
+
+```cpp main.cpp
+#include "CppUTest/CommandLineTestRunner.h"
+
+int main(int argc, char** argv)
+{
+    return RUN_ALL_TESTS(argc, argv);
+}
+```
+
+```cmake CMakeLists.txt
+cmake_minimum_required(VERSION 3.14)
+project(CounterTests)
+
+find_package(CppUTest REQUIRED)
+
+add_executable(counter_tests
+    main.cpp
+    counter_test_wrapper.cpp
+    counter_test.c
+    counter.c
+)
+
+target_link_libraries(counter_tests PRIVATE
+    CppUTest::CppUTest
+)
+```
+
+</CodeGroup>

@@ -1,0 +1,165 @@
+---
+title: Test output
+description: Configure how CppUTest reports results — console, JUnit XML, TeamCity, or a custom format — using command-line flags and the TestOutput class hierarchy.
+---
+
+CppUTest separates test execution from result reporting through the `TestOutput` class hierarchy. You can choose an output format at runtime with a command-line flag, combine multiple formats simultaneously, or subclass `TestOutput` to produce any output you need.
+
+## Command-line flags
+
+Pass flags to the test binary when invoking it:
+
+| Flag | Effect |
+|---|---|
+| _(none)_ | Console output (dots and summary) |
+| `-v` | Verbose — prints each test name as it runs |
+| `-ojunit` | JUnit-compatible XML file per test group |
+| `-oteamcity` | TeamCity service messages on stdout |
+
+```bash
+# Default console output
+./AllTests
+
+# Verbose console output
+./AllTests -v
+
+# JUnit XML (one file per test group written to the working directory)
+./AllTests -ojunit
+
+# TeamCity service messages
+./AllTests -oteamcity
+```
+
+<Note>
+`-ojunit` writes one XML file per test group, named `cpputest_<GroupName>.xml`, in the directory from which the binary is run.
+</Note>
+
+## Output class hierarchy
+
+`TestOutput` is the abstract base. `CommandLineTestRunner` instantiates one of the concrete subclasses based on the flags it receives.
+
+```
+TestOutput                  (abstract base)
+├── ConsoleTestOutput       (default, printf-based)
+├── StringBufferTestOutput  (captures output in a SimpleString; used in CppUTest's own tests)
+└── CompositeTestOutput     (forwards every call to two child TestOutput instances)
+```
+
+`JUnitTestOutput` and `TeamCityTestOutput` are internal classes constructed by `CommandLineTestRunner`'s factory methods when the corresponding flag is passed — they are not part of the public class hierarchy. Use the factory method overrides below to substitute your own output.
+
+```cpp
+// CommandLineTestRunner.h
+virtual TestOutput* createConsoleOutput();
+virtual TestOutput* createJUnitOutput(const SimpleString& packageName);
+virtual TestOutput* createTeamCityOutput();
+virtual TestOutput* createCompositeOutput(TestOutput* outputOne, TestOutput* outputTwo);
+```
+
+`createCompositeOutput` wraps two `TestOutput` instances in a `CompositeTestOutput`, forwarding every call to both. This is how `-ojunit` and `-oteamcity` can be combined with console output.
+
+### Key virtual methods on TestOutput
+
+```cpp
+class TestOutput
+{
+public:
+    virtual void printTestsStarted();
+    virtual void printTestsEnded(const TestResult& result);
+    virtual void printCurrentTestStarted(const UtestShell& test);
+    virtual void printCurrentTestEnded(const TestResult& res);
+    virtual void printCurrentGroupStarted(const UtestShell& test);
+    virtual void printCurrentGroupEnded(const TestResult& res);
+    virtual void printFailure(const TestFailure& failure);
+
+    virtual void verbose(VerbosityLevel level);  // level_quiet | level_verbose | level_veryVerbose
+    virtual void color();
+
+    virtual void printBuffer(const char*) = 0;   // must override
+    virtual void flush() = 0;                    // must override
+};
+```
+
+## Writing a custom output class
+
+Subclass `TestOutput` and override `printBuffer` (required) and `flush` (required), plus whichever lifecycle hooks you need:
+
+```cpp
+#include "CppUTest/TestOutput.h"
+#include <cstdio>
+
+class FileTestOutput : public TestOutput
+{
+public:
+    explicit FileTestOutput(const char* path)
+        : file_(fopen(path, "w"))
+    {
+    }
+
+    virtual ~FileTestOutput() CPPUTEST_DESTRUCTOR_OVERRIDE
+    {
+        if (file_) fclose(file_);
+    }
+
+    virtual void printBuffer(const char* s) CPPUTEST_OVERRIDE
+    {
+        if (file_) fputs(s, file_);
+    }
+
+    virtual void flush() CPPUTEST_OVERRIDE
+    {
+        if (file_) fflush(file_);
+    }
+
+private:
+    FILE* file_;
+};
+```
+
+## Using a custom output with CommandLineTestRunner
+
+Subclass `CommandLineTestRunner` and override the appropriate factory method:
+
+```cpp
+#include "CppUTest/CommandLineTestRunner.h"
+
+class MyTestRunner : public CommandLineTestRunner
+{
+public:
+    MyTestRunner(int ac, const char* const* av, TestRegistry* registry)
+        : CommandLineTestRunner(ac, av, registry)
+    {
+    }
+
+protected:
+    virtual TestOutput* createConsoleOutput() CPPUTEST_OVERRIDE
+    {
+        return new FileTestOutput("test_results.txt");
+    }
+};
+
+int main(int ac, char** av)
+{
+    return MyTestRunner(ac, av, TestRegistry::getCurrentRegistry()).runAllTestsMain();
+}
+```
+
+## Combining outputs
+
+Use `CompositeTestOutput` to send results to two destinations simultaneously:
+
+```cpp
+#include "CppUTest/TestOutput.h"
+
+CompositeTestOutput composite;
+ConsoleTestOutput   console;
+FileTestOutput      file("results.txt");
+
+composite.setOutputOne(&console);
+composite.setOutputTwo(&file);
+```
+
+`CompositeTestOutput` forwards every `TestOutput` virtual method call to both its children, so both receive the full event stream.
+
+<Tip>
+`CommandLineTestRunner` already uses `CompositeTestOutput` internally when combining an explicit output format (JUnit, TeamCity) with console output. You only need to construct one manually when writing a fully custom runner.
+</Tip>

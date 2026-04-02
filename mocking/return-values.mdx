@@ -1,0 +1,369 @@
+---
+title: "Return values and output parameters"
+description: "Configure mock return values with andReturnValue, retrieve them in stubs with typed return methods, and share test data between setup and stubs using setData/getData."
+---
+
+After setting up expectations you can program the value a mock returns to the production code, configure what gets written into output parameters, and share arbitrary data between test setup and stub functions.
+
+## Setting a return value
+
+Chain `andReturnValue()` on any expectation to specify what the stub should return. The overload is chosen by the type of the argument:
+
+```cpp
+mock().expectOneCall("readSensor").andReturnValue(42);          // int
+mock().expectOneCall("isReady").andReturnValue(true);           // bool
+mock().expectOneCall("getRate").andReturnValue(9600U);          // unsigned int
+mock().expectOneCall("getMessage").andReturnValue("hello");     // const char*
+mock().expectOneCall("allocate").andReturnValue((void*)0x1000); // void*
+mock().expectOneCall("measure").andReturnValue(3.14);           // double
+```
+
+All supported overloads:
+
+| Overload | C++ type |
+|---|---|
+| `andReturnValue(bool)` | `bool` |
+| `andReturnValue(int)` | `int` |
+| `andReturnValue(unsigned int)` | `unsigned int` |
+| `andReturnValue(long int)` | `long int` |
+| `andReturnValue(unsigned long int)` | `unsigned long int` |
+| `andReturnValue(cpputest_longlong)` | `long long` |
+| `andReturnValue(cpputest_ulonglong)` | `unsigned long long` |
+| `andReturnValue(double)` | `double` |
+| `andReturnValue(const char*)` | `const char*` |
+| `andReturnValue(void*)` | `void*` |
+| `andReturnValue(const void*)` | `const void*` |
+| `andReturnValue(void (*)())` | function pointer |
+
+## Retrieving return values in stubs
+
+Inside a stub function, call `mock().actualCall(...)` and then retrieve the return value using one of the typed methods on `MockSupport` or on the `MockActualCall` reference returned by `actualCall`.
+
+### Methods on `MockSupport`
+
+These read the return value of the most recent `actualCall`:
+
+| Method | Returns |
+|---|---|
+| `mock().returnValue()` | `MockNamedValue` (generic) |
+| `mock().boolReturnValue()` | `bool` |
+| `mock().returnBoolValueOrDefault(default)` | `bool` |
+| `mock().intReturnValue()` | `int` |
+| `mock().returnIntValueOrDefault(default)` | `int` |
+| `mock().unsignedIntReturnValue()` | `unsigned int` |
+| `mock().returnUnsignedIntValueOrDefault(default)` | `unsigned int` |
+| `mock().longIntReturnValue()` | `long int` |
+| `mock().returnLongIntValueOrDefault(default)` | `long int` |
+| `mock().unsignedLongIntReturnValue()` | `unsigned long int` |
+| `mock().returnUnsignedLongIntValueOrDefault(default)` | `unsigned long int` |
+| `mock().longLongIntReturnValue()` | `cpputest_longlong` |
+| `mock().returnLongLongIntValueOrDefault(default)` | `cpputest_longlong` |
+| `mock().unsignedLongLongIntReturnValue()` | `cpputest_ulonglong` |
+| `mock().returnUnsignedLongLongIntValueOrDefault(default)` | `cpputest_ulonglong` |
+| `mock().stringReturnValue()` | `const char*` |
+| `mock().returnStringValueOrDefault(default)` | `const char*` |
+| `mock().doubleReturnValue()` | `double` |
+| `mock().returnDoubleValueOrDefault(default)` | `double` |
+| `mock().pointerReturnValue()` | `void*` |
+| `mock().returnPointerValueOrDefault(default)` | `void*` |
+| `mock().constPointerReturnValue()` | `const void*` |
+| `mock().returnConstPointerValueOrDefault(default)` | `const void*` |
+| `mock().functionPointerReturnValue()` | `void (*)()` |
+| `mock().returnFunctionPointerValueOrDefault(default)` | `void (*)()` |
+
+`mock().hasReturnValue()` returns `true` when the matched expectation had `andReturnValue` set.
+
+### Methods on `MockActualCall`
+
+The same methods are available directly on the return value of `actualCall(...)`, which is useful when you want the result in a single expression:
+
+```cpp
+int readSensor(int channel)
+{
+    return mock().actualCall("readSensor")
+                 .withParameter("channel", channel)
+                 .returnIntValueOrDefault(0);
+}
+```
+
+### Using `OrDefault` methods
+
+The `OrDefault` variants return the supplied default when no return value was set on the matching expectation. This is useful when the test only cares about side-effects, not the return value:
+
+```cpp
+bool isConnected()
+{
+    return mock().actualCall("isConnected")
+                 .returnBoolValueOrDefault(false);
+}
+```
+
+## Complete stub example
+
+```cpp
+// network_mock.cpp
+#include "CppUTestExt/MockSupport.h"
+#include "network.h"
+
+int Network_open(const char* host, unsigned int port)
+{
+    return mock("net")
+        .actualCall("Network_open")
+        .withParameter("host", host)
+        .withParameter("port", (int)port)
+        .returnIntValueOrDefault(-1);
+}
+
+int Network_send(int fd, const void* buf, size_t len)
+{
+    return mock("net")
+        .actualCall("Network_send")
+        .withParameter("fd",  fd)
+        .withParameter("len", (int)len)
+        .returnIntValueOrDefault(-1);
+}
+
+void Network_close(int fd)
+{
+    mock("net")
+        .actualCall("Network_close")
+        .withParameter("fd", fd);
+}
+
+// network_test.cpp
+#include "CppUTest/TestHarness.h"
+#include "CppUTestExt/MockSupport.h"
+#include "network.h"
+
+TEST_GROUP(NetworkTest)
+{
+    void teardown() CPPUTEST_OVERRIDE
+    {
+        mock("net").checkExpectations();
+        mock("net").clear();
+    }
+};
+
+TEST(NetworkTest, sendsDataAfterConnect)
+{
+    mock("net").expectOneCall("Network_open")
+        .withParameter("host", "192.168.1.1")
+        .withParameter("port", 8080)
+        .andReturnValue(3);   // file descriptor
+
+    mock("net").expectOneCall("Network_send")
+        .withParameter("fd",  3)
+        .withParameter("len", 5)
+        .andReturnValue(5);   // bytes written
+
+    mock("net").expectOneCall("Network_close")
+        .withParameter("fd", 3);
+
+    int rc = sendData("192.168.1.1", 8080, "hello", 5);
+    CHECK_EQUAL(0, rc);
+}
+```
+
+## Output parameters
+
+`withOutputParameterReturning` programs what value the mock writes into a pointer parameter when the actual call is matched. The test provides the source data; CppUTest copies it into the caller's buffer.
+
+```cpp
+// Expectation: when readBuffer is called, fill caller's buf with known data
+const unsigned char response[] = { 0xDE, 0xAD, 0xBE, 0xEF };
+mock().expectOneCall("readBuffer")
+    .withOutputParameterReturning("buf", response, sizeof(response));
+
+// Stub:
+void readBuffer(unsigned char* buf, size_t len)
+{
+    mock().actualCall("readBuffer")
+          .withOutputParameter("buf", buf);
+    (void)len;
+}
+
+// Test body:
+unsigned char buf[4] = {};
+readBuffer(buf, 4);
+CHECK_EQUAL(0xDE, buf[0]);
+CHECK_EQUAL(0xAD, buf[1]);
+```
+
+### Output parameters of custom types
+
+For custom types, install a `MockNamedValueCopier` and use `withOutputParameterOfTypeReturning` / `withOutputParameterOfType`:
+
+```cpp
+class SensorReadingCopier : public MockNamedValueCopier
+{
+public:
+    void copy(void* dst, const void* src) CPPUTEST_OVERRIDE
+    {
+        *static_cast<SensorReading*>(dst) =
+            *static_cast<const SensorReading*>(src);
+    }
+};
+
+// In setup or main():
+SensorReadingCopier copier;
+mock().installCopier("SensorReading", copier);
+
+// Expectation:
+SensorReading expected = { .temperature = 25, .humidity = 60 };
+mock().expectOneCall("Sensor_read")
+    .withOutputParameterOfTypeReturning("SensorReading", "out", &expected);
+
+// Stub:
+void Sensor_read(SensorReading* out)
+{
+    mock().actualCall("Sensor_read")
+          .withOutputParameterOfType("SensorReading", "out", out);
+}
+
+// Test:
+SensorReading reading = {};
+Sensor_read(&reading);
+CHECK_EQUAL(25, reading.temperature);
+CHECK_EQUAL(60, reading.humidity);
+```
+
+Use `MockFunctionCopier` for a lightweight alternative that does not require a full class:
+
+```cpp
+static void copySensorReading(void* dst, const void* src)
+{
+    *static_cast<SensorReading*>(dst) =
+        *static_cast<const SensorReading*>(src);
+}
+
+MockFunctionCopier copier(copySensorReading);
+mock().installCopier("SensorReading", copier);
+```
+
+## Sharing data with `setData` / `getData`
+
+`mock().setData()` lets the test store values that stubs can retrieve via `mock().getData()`. This is useful when a stub needs data that cannot be conveyed through return values or output parameters — for example, a shared state flag or a complex configuration struct.
+
+```cpp
+// In the test body or setup():
+mock().setData("txBytes", 128);
+mock().setData("errorCode", -5);
+
+// In a stub:
+void SomeDriver_flush()
+{
+    int code = mock().getData("errorCode").getIntValue();
+    // use code to simulate an error path
+}
+```
+
+### `setData` overloads
+
+| Method | Stored type |
+|---|---|
+| `setData(name, bool)` | `bool` |
+| `setData(name, int)` | `int` |
+| `setData(name, unsigned int)` | `unsigned int` |
+| `setData(name, long int)` | `long int` |
+| `setData(name, unsigned long int)` | `unsigned long int` |
+| `setData(name, const char*)` | `const char*` |
+| `setData(name, double)` | `double` |
+| `setData(name, void*)` | `void*` |
+| `setData(name, const void*)` | `const void*` |
+| `setData(name, void (*)())` | function pointer |
+| `setDataObject(name, typeName, void*)` | custom object pointer |
+| `setDataConstObject(name, typeName, const void*)` | const custom object pointer |
+
+`getData(name)` returns a `MockNamedValue`; retrieve the value with the appropriate getter (`getIntValue()`, `getBoolValue()`, `getPointerValue()`, etc.).
+
+`hasData(name)` returns `true` when a value with that name has been set.
+
+## Full realistic example: network driver mock
+
+```cpp
+// driver.h
+typedef struct { unsigned int addr; } Register;
+typedef int (*IrqHandler)(void);
+
+int  Driver_init(unsigned int baseAddr);
+int  Driver_readRegister(Register reg, unsigned int* value);
+void Driver_registerIrq(IrqHandler handler);
+
+// driver_mock.cpp
+#include "CppUTestExt/MockSupport.h"
+#include "driver.h"
+
+int Driver_init(unsigned int baseAddr)
+{
+    return mock("drv")
+        .actualCall("Driver_init")
+        .withParameter("baseAddr", (int)baseAddr)
+        .returnIntValueOrDefault(0);
+}
+
+int Driver_readRegister(Register reg, unsigned int* value)
+{
+    int rc = mock("drv")
+        .actualCall("Driver_readRegister")
+        .withParameter("addr",  (int)reg.addr)
+        .withOutputParameter("value", value)
+        .returnIntValueOrDefault(0);
+    return rc;
+}
+
+void Driver_registerIrq(IrqHandler handler)
+{
+    mock("drv")
+        .actualCall("Driver_registerIrq")
+        .withFunctionPointerParameter("handler", (void(*)())handler);
+}
+
+// driver_test.cpp
+#include "CppUTest/TestHarness.h"
+#include "CppUTestExt/MockSupport.h"
+#include "driver.h"
+
+static int dummyIrqHandler() { return 0; }
+
+TEST_GROUP(DriverTest)
+{
+    void setup() CPPUTEST_OVERRIDE
+    {
+        mock("drv").expectOneCall("Driver_init")
+            .withParameter("baseAddr", 0x4000)
+            .andReturnValue(0);
+        Driver_init(0x4000);
+    }
+
+    void teardown() CPPUTEST_OVERRIDE
+    {
+        mock("drv").checkExpectations();
+        mock("drv").clear();
+    }
+};
+
+TEST(DriverTest, readsKnownRegisterValue)
+{
+    unsigned int expected = 0xCAFE;
+    Register reg = { .addr = 0x10 };
+
+    mock("drv").expectOneCall("Driver_readRegister")
+        .withParameter("addr", 0x10)
+        .withOutputParameterReturning("value", &expected, sizeof(expected))
+        .andReturnValue(0);
+
+    unsigned int result = 0;
+    int rc = Driver_readRegister(reg, &result);
+
+    CHECK_EQUAL(0,      rc);
+    CHECK_EQUAL(0xCAFE, result);
+}
+
+TEST(DriverTest, registersIrqHandler)
+{
+    mock("drv").expectOneCall("Driver_registerIrq")
+        .withFunctionPointerParameter("handler", (void(*)())dummyIrqHandler);
+
+    Driver_registerIrq(dummyIrqHandler);
+}
+```

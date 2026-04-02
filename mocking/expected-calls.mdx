@@ -1,0 +1,332 @@
+---
+title: "Setting up expectations"
+description: "Use expectOneCall, expectNCalls, and expectNoCall to define what your mock expects, and chain parameter matchers, call-order constraints, and object filters."
+---
+
+Expectations are the core of CppUTest mocking. You register what calls should happen — with which parameters, in which order, on which object — and the framework verifies the production code satisfies every expectation.
+
+## Expecting calls
+
+### `expectOneCall`
+
+Assert that a function is called exactly once:
+
+```cpp
+mock().expectOneCall("connect");
+```
+
+If `connect` is never called, or is called more than once, the test fails.
+
+### `expectNCalls`
+
+Assert that a function is called exactly `n` times. All `n` calls share the same parameter expectations:
+
+```cpp
+mock().expectNCalls(3, "readByte");
+```
+
+### `expectNoCall`
+
+Assert that a function is **not** called at all during the test:
+
+```cpp
+mock().expectNoCall("shutdown");
+```
+
+<Warning>
+`expectNoCall` causes an immediate failure if the named function is ever called via `actualCall`. It is not the same as simply not registering an expectation — unexpected calls only fail when `mock().checkExpectations()` runs (or via `MockSupportPlugin`).
+</Warning>
+
+## Matching parameters
+
+Chain parameter matchers on an expectation. Every parameter listed on the expectation must appear — with a matching value — in the corresponding `actualCall`.
+
+### Generic `withParameter`
+
+`withParameter` is overloaded for all primitive types. The correct typed variant is selected automatically:
+
+```cpp
+mock().expectOneCall("configure")
+    .withParameter("timeout",  500)          // int
+    .withParameter("enabled",  true)         // bool
+    .withParameter("rate",     9600U)        // unsigned int
+    .withParameter("name",     "uart0")      // const char*
+    .withParameter("handle",   (void*)0x40); // void*
+```
+
+### Explicit typed variants
+
+Use the typed methods when you need to be explicit about the type:
+
+| Method | Type |
+|---|---|
+| `withBoolParameter(name, value)` | `bool` |
+| `withIntParameter(name, value)` | `int` |
+| `withUnsignedIntParameter(name, value)` | `unsigned int` |
+| `withLongIntParameter(name, value)` | `long int` |
+| `withUnsignedLongIntParameter(name, value)` | `unsigned long int` |
+| `withLongLongIntParameter(name, value)` | `cpputest_longlong` |
+| `withUnsignedLongLongIntParameter(name, value)` | `cpputest_ulonglong` |
+| `withDoubleParameter(name, value)` | `double` |
+| `withDoubleParameter(name, value, tolerance)` | `double` with tolerance |
+| `withStringParameter(name, value)` | `const char*` |
+| `withPointerParameter(name, value)` | `void*` |
+| `withConstPointerParameter(name, value)` | `const void*` |
+| `withFunctionPointerParameter(name, value)` | `void (*)()` |
+| `withMemoryBufferParameter(name, value, size)` | `const unsigned char*` + size |
+
+```cpp
+mock().expectOneCall("readRegister")
+    .withUnsignedIntParameter("address", 0x1000U)
+    .withMemoryBufferParameter("expected_buf", expectedBytes, 4);
+```
+
+### Custom type parameters
+
+To match parameters of a user-defined type, implement `MockNamedValueComparator` and install it before the test runs:
+
+```cpp
+class IpAddressComparator : public MockNamedValueComparator
+{
+public:
+    bool isEqual(const void* a, const void* b) CPPUTEST_OVERRIDE
+    {
+        return memcmp(a, b, sizeof(IpAddress)) == 0;
+    }
+    SimpleString valueToString(const void* obj) CPPUTEST_OVERRIDE
+    {
+        const IpAddress* ip = static_cast<const IpAddress*>(obj);
+        return StringFromFormat("%d.%d.%d.%d",
+            ip->octet[0], ip->octet[1], ip->octet[2], ip->octet[3]);
+    }
+};
+```
+
+Install the comparator on `mock()` directly, or via `MockSupportPlugin` (preferred — it installs before each test and removes after):
+
+<Tabs>
+  <Tab title="Via mock() directly">
+    ```cpp
+    IpAddressComparator ipComparator;
+
+    TEST_GROUP(NetworkTest)
+    {
+        void setup() CPPUTEST_OVERRIDE
+        {
+            mock().installComparator("IpAddress", ipComparator);
+        }
+        void teardown() CPPUTEST_OVERRIDE
+        {
+            mock().checkExpectations();
+            mock().clear();
+            mock().removeAllComparatorsAndCopiers();
+        }
+    };
+
+    TEST(NetworkTest, connectsToExpectedAddress)
+    {
+        IpAddress expected = { {192, 168, 1, 1} };
+        mock().expectOneCall("connect")
+            .withParameterOfType("IpAddress", "addr", &expected);
+
+        connect(&expected);
+    }
+    ```
+  </Tab>
+  <Tab title="Via MockSupportPlugin">
+    ```cpp
+    // In main():
+    IpAddressComparator ipComparator;
+    MockSupportPlugin mockPlugin;
+    mockPlugin.installComparator("IpAddress", ipComparator);
+    TestRegistry::getCurrentRegistry()->installPlugin(&mockPlugin);
+    ```
+  </Tab>
+</Tabs>
+
+`withParameterOfType` signature:
+
+```cpp
+MockExpectedCall& withParameterOfType(
+    const SimpleString& typeName,
+    const SimpleString& name,
+    const void* value);
+```
+
+### Using `MockFunctionComparator` for lightweight comparators
+
+When you don't want to define a full class, use `MockFunctionComparator`:
+
+```cpp
+static bool myTypeIsEqual(const void* a, const void* b)
+{
+    return ((const MyType*)a)->id == ((const MyType*)b)->id;
+}
+static SimpleString myTypeToString(const void* obj)
+{
+    return StringFromFormat("id=%d", ((const MyType*)obj)->id);
+}
+
+MockFunctionComparator comparator(myTypeIsEqual, myTypeToString);
+mock().installComparator("MyType", comparator);
+```
+
+### Ignoring unspecified parameters
+
+Use `ignoreOtherParameters()` to match only the parameters you care about:
+
+```cpp
+mock().expectNCalls(2, "sendPacket")
+    .withParameter("priority", 1)
+    .ignoreOtherParameters();  // payload, length, etc. are not checked
+```
+
+## Output parameters
+
+Use `withOutputParameterReturning` to specify what value the mock writes into an output (pointer) parameter when the function is called:
+
+```cpp
+// Expect readConfig to be called and fill 4 bytes into the caller's buffer:
+const unsigned char configData[] = { 0x01, 0x02, 0x03, 0x04 };
+mock().expectOneCall("readConfig")
+    .withOutputParameterReturning("buffer", configData, sizeof(configData));
+```
+
+In the stub, the actual call uses `withOutputParameter`:
+
+```cpp
+void readConfig(unsigned char* buffer)
+{
+    mock().actualCall("readConfig")
+          .withOutputParameter("buffer", buffer);
+    // CppUTest copies configData into buffer automatically.
+}
+```
+
+### Typed output parameters
+
+For custom types, use `withOutputParameterOfTypeReturning` on the expectation and `withOutputParameterOfType` in the stub. You must also install a `MockNamedValueCopier`:
+
+```cpp
+// Copier:
+class MyTypeCopier : public MockNamedValueCopier
+{
+public:
+    void copy(void* dst, const void* src) CPPUTEST_OVERRIDE
+    {
+        *static_cast<MyType*>(dst) = *static_cast<const MyType*>(src);
+    }
+};
+
+// In setup/main:
+MyTypeCopier copier;
+mock().installCopier("MyType", copier);
+
+// Expectation:
+MyType expected = { .value = 42 };
+mock().expectOneCall("getMyType")
+    .withOutputParameterOfTypeReturning("MyType", "out", &expected);
+
+// Stub:
+void getMyType(MyType* out)
+{
+    mock().actualCall("getMyType")
+          .withOutputParameterOfType("MyType", "out", out);
+}
+```
+
+### Asserting an output parameter is not modified
+
+Use `withUnmodifiedOutputParameter` when the expectation is that the stub leaves a parameter untouched:
+
+```cpp
+mock().expectOneCall("readValue")
+    .withUnmodifiedOutputParameter("result");
+```
+
+## Call order
+
+### `withCallOrder(n)`
+
+Assert that this expectation is satisfied by the *n*-th actual call (global call counter across all functions):
+
+```cpp
+mock().strictOrder();
+mock().expectOneCall("init").withCallOrder(1);
+mock().expectOneCall("start").withCallOrder(2);
+mock().expectOneCall("stop").withCallOrder(3);
+```
+
+### `withCallOrder(initialOrder, finalOrder)`
+
+For expectations registered via `expectNCalls`, specify the range of call numbers the expectation should span:
+
+```cpp
+// Expect "poll" to be the 2nd through 4th calls made:
+mock().expectNCalls(3, "poll").withCallOrder(2, 4);
+```
+
+<Note>
+`withCallOrder` is most useful alongside `mock().strictOrder()`. Without strict ordering, out-of-order calls do not automatically fail.
+</Note>
+
+## Expecting a call on a specific object
+
+Use `onObject(ptr)` to assert that a method is called on a particular object instance. The same pointer must appear in the `actualCall(...).onObject(ptr)`:
+
+```cpp
+MyDriver driver1, driver2;
+
+mock().expectOneCall("transmit").onObject(&driver1);
+mock().expectOneCall("transmit").onObject(&driver2);
+
+// In the stub:
+void MyDriver::transmit()
+{
+    mock().actualCall("transmit").onObject(this);
+}
+```
+
+If the actual call arrives on the wrong object, the test fails with a `MockUnexpectedObjectFailure`.
+
+## Full example
+
+```cpp
+#include "CppUTest/TestHarness.h"
+#include "CppUTestExt/MockSupport.h"
+
+// ---------- stubs ----------
+static int hal_spi_transfer(unsigned int cs, const uint8_t* tx, uint8_t* rx, size_t len)
+{
+    return mock("spi")
+        .actualCall("hal_spi_transfer")
+        .withParameter("cs",  (int)cs)
+        .withOutputParameter("rx", rx)
+        .returnIntValueOrDefault(0);
+}
+
+// ---------- tests ----------
+TEST_GROUP(SpiDriverTest)
+{
+    void teardown() CPPUTEST_OVERRIDE
+    {
+        mock("spi").checkExpectations();
+        mock("spi").clear();
+    }
+};
+
+TEST(SpiDriverTest, readsStatusRegister)
+{
+    const uint8_t fakeStatus[] = { 0xAB };
+    mock("spi").expectOneCall("hal_spi_transfer")
+        .withParameter("cs", 0)
+        .withOutputParameterReturning("rx", fakeStatus, sizeof(fakeStatus))
+        .andReturnValue(0);
+
+    uint8_t result = 0;
+    int rc = hal_spi_transfer(0, NULLPTR, &result, 1);
+
+    CHECK_EQUAL(0,    rc);
+    CHECK_EQUAL(0xAB, result);
+}
+```

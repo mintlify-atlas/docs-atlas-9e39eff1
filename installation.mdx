@@ -1,0 +1,222 @@
+---
+title: "Installation"
+description: "Install CppUTest via CMake FetchContent, system package, Autotools, Conan, or vcpkg."
+---
+
+CppUTest supports several installation methods. CMake FetchContent is recommended for most projects because it pins a specific version and requires no separate install step.
+
+## CMake
+
+<Tabs>
+  <Tab title="FetchContent (recommended)">
+    CMake 3.11 and later can download and build CppUTest automatically using `FetchContent`. This is the recommended approach for CMake-based projects.
+
+    ```cmake
+    cmake_minimum_required(VERSION 3.11)
+    project(my_project)
+
+    include(FetchContent)
+    FetchContent_Declare(
+        CppUTest
+        GIT_REPOSITORY https://github.com/cpputest/cpputest.git
+        GIT_TAG        v4.0  # or "master" for latest
+    )
+
+    # Optionally set the platform (defaults to Gcc on most hosts)
+    set(CPPUTEST_PLATFORM Gcc STRING BOOL "Platform implementation")
+
+    FetchContent_MakeAvailable(CppUTest)
+    ```
+
+    Then link your test executable against the imported targets:
+
+    ```cmake
+    add_executable(my_tests
+        tests/CalculatorTest.cpp
+        tests/main.cpp
+    )
+
+    target_link_libraries(my_tests
+        PRIVATE
+            CppUTest::CppUTest
+            CppUTest::CppUTestExt  # only needed for mocking
+    )
+
+    include(CTest)
+    include(CppUTest)
+    cpputest_discover_tests(my_tests)
+    ```
+
+    <Tip>
+      `cpputest_discover_tests()` registers each `TEST` as a separate CTest case, so you get per-test pass/fail reporting in your CI output.
+    </Tip>
+  </Tab>
+  <Tab title="System install (find_package)">
+    If CppUTest is already installed on the system (for example, via your OS package manager), use `find_package` to locate it:
+
+    ```bash
+    # Install on Debian/Ubuntu
+    sudo apt-get install cpputest
+
+    # Install on macOS with Homebrew
+    brew install cpputest
+    ```
+
+    Then reference it in your `CMakeLists.txt`:
+
+    ```cmake
+    cmake_minimum_required(VERSION 3.10)
+    project(my_project)
+
+    find_package(CppUTest REQUIRED)
+
+    add_executable(my_tests
+        tests/CalculatorTest.cpp
+        tests/main.cpp
+    )
+
+    target_link_libraries(my_tests
+        PRIVATE
+            CppUTest
+            CppUTestExt  # only needed for mocking
+    )
+
+    include(CTest)
+    include(CppUTest)
+    cpputest_discover_tests(my_tests)
+    ```
+  </Tab>
+  <Tab title="Local directory (add_subdirectory)">
+    Use this approach when you are cross-compiling for a target platform other than the development host, or when CMake 3.11 is not available.
+
+    ```cmake
+    cmake_minimum_required(VERSION 3.10)
+    project(my_project)
+
+    set(CppUTestRootDirectory /path/to/cpputest)
+
+    # Disable the built-in platform and provide your own
+    set(CPPUTEST_PLATFORM OFF CACHE BOOL "Platform implementation")
+    add_subdirectory(${CppUTestRootDirectory} CppUTest)
+    target_sources(CppUTest
+        PRIVATE
+            ${PROJECT_SOURCE_DIR}/platform/UtestPlatform.cpp
+    )
+
+    add_executable(my_tests
+        tests/CalculatorTest.cpp
+        tests/main.cpp
+    )
+
+    target_link_libraries(my_tests
+        PRIVATE
+            CppUTest::CppUTest
+    )
+
+    include(CTest)
+    include(CppUTest)
+    cpputest_discover_tests(my_tests)
+    ```
+  </Tab>
+</Tabs>
+
+## Autotools (Unix, macOS, Cygwin)
+
+Clone the repository and build with Autotools:
+
+```bash
+git clone https://github.com/cpputest/cpputest.git
+cd cpputest
+mkdir cpputest_build
+cd cpputest_build
+autoreconf .. -i
+../configure
+make
+sudo make install   # optional system-wide install
+```
+
+Run the CppUTest self-tests to verify the build:
+
+```bash
+make tdd
+```
+
+### Makefile-based projects
+
+After building or installing CppUTest, set `CPPUTEST_HOME` to the root of the CppUTest tree and add the following to your project's `Makefile`:
+
+```makefile
+CPPFLAGS  += -I$(CPPUTEST_HOME)/include
+CXXFLAGS  += -include $(CPPUTEST_HOME)/include/CppUTest/MemoryLeakDetectorNewMacros.h
+CFLAGS    += -include $(CPPUTEST_HOME)/include/CppUTest/MemoryLeakDetectorMallocMacros.h
+LD_LIBRARIES = -L$(CPPUTEST_HOME)/lib -lCppUTest -lCppUTestExt
+```
+
+<Note>
+  The memory leak detector macros override `new`/`delete` and `malloc`/`free` so that CppUTest can track allocations. Including them via `-include` means they apply to all translation units without modifying source files.
+</Note>
+
+## Conan
+
+CppUTest is available on [ConanCenter](https://conan.io/center/cpputest).
+
+Create a `conanfile.txt` in your project root:
+
+```ini
+[requires]
+cpputest/4.0
+
+[generators]
+cmake_find_package
+cmake_paths
+```
+
+Install dependencies and generate CMake files:
+
+```bash
+mkdir build && cd build
+conan install .. --build=missing
+```
+
+Then reference the package from CMake as you would after a system install:
+
+```cmake
+find_package(CppUTest REQUIRED)
+
+add_executable(my_tests tests/CalculatorTest.cpp tests/main.cpp)
+
+target_link_libraries(my_tests PRIVATE
+    CppUTest::CppUTest
+    CppUTest::CppUTestExt)
+```
+
+## vcpkg
+
+```bash
+vcpkg install cpputest
+```
+
+After installation, integrate with your CMake project using the vcpkg toolchain file:
+
+```bash
+cmake -B build -DCMAKE_TOOLCHAIN_FILE=/path/to/vcpkg/scripts/buildsystems/vcpkg.cmake
+cmake --build build
+```
+
+Then use `find_package(CppUTest REQUIRED)` in your `CMakeLists.txt` as shown in the system install tab above.
+
+## Platform support
+
+CppUTest selects a platform implementation automatically based on the compiler. You can override it by setting `CPPUTEST_PLATFORM` before calling `FetchContent_MakeAvailable` or `add_subdirectory`.
+
+| Compiler / toolchain | `CPPUTEST_PLATFORM` value |
+|---|---|
+| GCC, Clang (default) | `Gcc` |
+| MSVC (Visual Studio) | `VisualCpp` |
+| IAR Embedded Workbench | `Iar` |
+| ARMCC (Keil MDK-ARM) | `armcc` |
+| Custom / bare-metal | `OFF` — supply your own `UtestPlatform.cpp` |
+
+<Warning>
+  Paths to the CppUTest source directory must not contain spaces. This is a longstanding limitation of the Autotools build system and some Makefile toolchains.
+</Warning>

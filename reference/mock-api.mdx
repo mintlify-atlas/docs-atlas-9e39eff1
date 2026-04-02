@@ -1,0 +1,465 @@
+---
+title: "Mock API"
+description: "Complete reference for the CppUTest MockSupport API, including expectation setup, parameter matching, return values, scoping, lifecycle management, and the MockSupportPlugin."
+---
+
+The mock framework lives in `CppUTestExt/MockSupport.h`. Link against `CppUTestExt` to use it.
+
+---
+
+## Global `mock()` function
+
+```cpp
+MockSupport& mock(const SimpleString& mockName = "",
+                  MockFailureReporter* failureReporterForThisCall = NULLPTR);
+```
+
+Returns a reference to a `MockSupport` instance. With no arguments, returns the global scope. Pass a `mockName` to get an isolated named scope (useful for disambiguating mocks on the same function name from different modules).
+
+```cpp
+// global scope
+mock().expectOneCall("open");
+
+// named scope
+mock("uart").expectOneCall("send");
+mock("spi").expectOneCall("send");
+```
+
+---
+
+## Setting up expectations
+
+### `expectOneCall`
+
+```cpp
+virtual MockExpectedCall& expectOneCall(const SimpleString& functionName);
+```
+
+Records that `functionName` must be called exactly once. Returns a `MockExpectedCall&` for chaining parameter and return value configuration.
+
+```cpp
+mock().expectOneCall("connect")
+      .withParameter("host", "localhost")
+      .andReturnValue(0);
+```
+
+### `expectNCalls`
+
+```cpp
+virtual MockExpectedCall& expectNCalls(unsigned int amount,
+                                       const SimpleString& functionName);
+```
+
+Records that `functionName` must be called exactly `amount` times.
+
+```cpp
+mock().expectNCalls(3, "tick");
+```
+
+### `expectNoCall`
+
+```cpp
+virtual void expectNoCall(const SimpleString& functionName);
+```
+
+Asserts that `functionName` is never called during the test. Triggers a failure if it is.
+
+```cpp
+mock().expectNoCall("abort");
+```
+
+---
+
+## Recording actual calls
+
+### `actualCall`
+
+```cpp
+virtual MockActualCall& actualCall(const SimpleString& functionName);
+```
+
+Called from inside a mock/stub implementation to record that `functionName` was invoked. Returns a `MockActualCall&` for supplying actual parameter values.
+
+```cpp
+// Inside the stub implementation:
+int connect(const char* host)
+{
+    return mock().actualCall("connect")
+                 .withParameter("host", host)
+                 .returnIntValue();
+}
+```
+
+---
+
+## Parameters
+
+All parameter methods are chained on `MockExpectedCall&` (for expectations) or `MockActualCall&` (for actual calls). The `withParameter` overloads dispatch to the typed variants automatically.
+
+### `withParameter` overloads
+
+| Overload | Underlying type |
+|----------|----------------|
+| `withParameter(name, bool)` | `bool` |
+| `withParameter(name, int)` | `int` |
+| `withParameter(name, unsigned int)` | `unsigned int` |
+| `withParameter(name, long int)` | `long int` |
+| `withParameter(name, unsigned long int)` | `unsigned long int` |
+| `withParameter(name, cpputest_longlong)` | `long long` |
+| `withParameter(name, cpputest_ulonglong)` | `unsigned long long` |
+| `withParameter(name, double)` | `double` |
+| `withParameter(name, double, double tolerance)` | `double` with tolerance |
+| `withParameter(name, const char*)` | null-terminated string |
+| `withParameter(name, void*)` | pointer |
+| `withParameter(name, const void*)` | const pointer |
+| `withParameter(name, void (*)())` | function pointer |
+| `withParameter(name, const unsigned char*, size_t)` | memory buffer |
+
+### `withParameterOfType`
+
+```cpp
+virtual MockExpectedCall& withParameterOfType(const SimpleString& typeName,
+                                               const SimpleString& name,
+                                               const void* value);
+```
+
+Matches a custom-type parameter using a previously installed `MockNamedValueComparator`.
+
+```cpp
+mock().expectOneCall("draw")
+      .withParameterOfType("Point", "origin", &expectedPoint);
+```
+
+### `withOutputParameterReturning`
+
+```cpp
+virtual MockExpectedCall& withOutputParameterReturning(const SimpleString& name,
+                                                        const void* value,
+                                                        size_t size);
+```
+
+Specifies the value that the mock will copy into an output parameter when the call is matched.
+
+```cpp
+int expectedData = 99;
+mock().expectOneCall("read")
+      .withOutputParameterReturning("out", &expectedData, sizeof(expectedData));
+```
+
+### `withOutputParameterOfTypeReturning`
+
+```cpp
+virtual MockExpectedCall& withOutputParameterOfTypeReturning(
+    const SimpleString& typeName,
+    const SimpleString& name,
+    const void* value);
+```
+
+Like `withOutputParameterReturning`, but uses a registered `MockNamedValueCopier` for the type.
+
+### `withUnmodifiedOutputParameter`
+
+```cpp
+virtual MockExpectedCall& withUnmodifiedOutputParameter(const SimpleString& name);
+```
+
+Declares that an output parameter exists but should not be written by the mock.
+
+### `ignoreOtherParameters`
+
+```cpp
+virtual MockExpectedCall& ignoreOtherParameters();
+```
+
+Allows the actual call to pass extra parameters that are not listed in the expectation.
+
+```cpp
+mock().expectOneCall("log").ignoreOtherParameters();
+```
+
+### `withCallOrder`
+
+```cpp
+virtual MockExpectedCall& withCallOrder(unsigned int order);
+virtual MockExpectedCall& withCallOrder(unsigned int lower, unsigned int upper);
+```
+
+Constrains the position of this call in the overall call sequence. The single-argument form requires an exact order; the two-argument form specifies an inclusive range.
+
+```cpp
+mock().expectOneCall("init").withCallOrder(1);
+mock().expectOneCall("start").withCallOrder(2);
+```
+
+### `onObject`
+
+```cpp
+virtual MockExpectedCall& onObject(void* objectPtr);
+```
+
+Requires the actual call to be made on the same object pointer. Use this to distinguish calls on different instances.
+
+```cpp
+mock().expectOneCall("process").onObject(myObj);
+```
+
+---
+
+## Return values
+
+### `andReturnValue` overloads
+
+Chain on `MockExpectedCall&` to specify what the mock returns.
+
+| Overload | Returns |
+|----------|---------|
+| `andReturnValue(bool)` | `bool` |
+| `andReturnValue(int)` | `int` |
+| `andReturnValue(unsigned int)` | `unsigned int` |
+| `andReturnValue(long int)` | `long int` |
+| `andReturnValue(unsigned long int)` | `unsigned long int` |
+| `andReturnValue(cpputest_longlong)` | `long long` |
+| `andReturnValue(cpputest_ulonglong)` | `unsigned long long` |
+| `andReturnValue(double)` | `double` |
+| `andReturnValue(const char*)` | string |
+| `andReturnValue(void*)` | pointer |
+| `andReturnValue(const void*)` | const pointer |
+| `andReturnValue(void (*)())` | function pointer |
+
+```cpp
+mock().expectOneCall("getSpeed").andReturnValue(120);
+mock().expectOneCall("getName").andReturnValue("sensor_a");
+```
+
+### Retrieving return values
+
+Call these methods on `MockActualCall&` (the value returned by `mock().actualCall(...)`) inside your stub:
+
+| Method | Return type |
+|--------|-------------|
+| `boolReturnValue()` | `bool` |
+| `returnBoolValueOrDefault(bool)` | `bool` |
+| `intReturnValue()` | `int` |
+| `returnIntValueOrDefault(int)` | `int` |
+| `unsignedIntReturnValue()` | `unsigned int` |
+| `returnUnsignedIntValueOrDefault(unsigned int)` | `unsigned int` |
+| `longIntReturnValue()` | `long int` |
+| `returnLongIntValueOrDefault(long int)` | `long int` |
+| `unsignedLongIntReturnValue()` | `unsigned long int` |
+| `returnUnsignedLongIntValueOrDefault(unsigned long int)` | `unsigned long int` |
+| `longLongIntReturnValue()` | `cpputest_longlong` |
+| `returnLongLongIntValueOrDefault(cpputest_longlong)` | `cpputest_longlong` |
+| `unsignedLongLongIntReturnValue()` | `cpputest_ulonglong` |
+| `returnUnsignedLongLongIntValueOrDefault(cpputest_ulonglong)` | `cpputest_ulonglong` |
+| `stringReturnValue()` | `const char*` |
+| `returnStringValueOrDefault(const char*)` | `const char*` |
+| `doubleReturnValue()` | `double` |
+| `returnDoubleValueOrDefault(double)` | `double` |
+| `pointerReturnValue()` | `void*` |
+| `returnPointerValueOrDefault(void*)` | `void*` |
+| `constPointerReturnValue()` | `const void*` |
+| `returnConstPointerValueOrDefault(const void*)` | `const void*` |
+| `functionPointerReturnValue()` | `void (*)()` |
+| `returnFunctionPointerValueOrDefault(void (*)())` | `void (*)()` |
+
+```cpp
+int read(int reg)
+{
+    return mock().actualCall("read")
+                 .withParameter("reg", reg)
+                 .returnIntValueOrDefault(0);
+}
+```
+
+---
+
+## Lifecycle management
+
+### `checkExpectations`
+
+```cpp
+virtual void checkExpectations();
+```
+
+Verifies that all expected calls were actually made. Call this in `teardown()` or at the end of the test.
+
+```cpp
+void teardown()
+{
+    mock().checkExpectations();
+    mock().clear();
+}
+```
+
+### `expectedCallsLeft`
+
+```cpp
+virtual bool expectedCallsLeft();
+```
+
+Returns `true` if one or more expected calls have not yet been matched.
+
+### `clear`
+
+```cpp
+virtual void clear();
+```
+
+Removes all expectations and resets all state. Call after `checkExpectations()` in teardown.
+
+---
+
+## Behavior controls
+
+### `strictOrder`
+
+```cpp
+virtual void strictOrder();
+```
+
+Enables strict call ordering: calls must occur in the exact sequence they were expected. Equivalent to assigning sequential `withCallOrder` values to every expectation.
+
+```cpp
+mock().strictOrder();
+mock().expectOneCall("init");
+mock().expectOneCall("start");
+// "start" before "init" will fail
+```
+
+### `ignoreOtherCalls`
+
+```cpp
+virtual void ignoreOtherCalls();
+```
+
+Suppresses failures for calls that have no matching expectation. Useful when you care about a subset of calls.
+
+### `disable` / `enable`
+
+```cpp
+virtual void disable();
+virtual void enable();
+```
+
+Disables or re-enables mock checking for all scopes, including named scopes. A disabled mock records no actual calls and never fails.
+
+### `tracing`
+
+```cpp
+virtual void tracing(bool enabled);
+```
+
+When enabled, prints every actual call to the test output. Useful for diagnosing unexpected call sequences without setting up expectations.
+
+```cpp
+mock().tracing(true);
+```
+
+### `crashOnFailure`
+
+```cpp
+virtual void crashOnFailure(bool shouldFail = true);
+```
+
+Causes the process to crash (rather than record a test failure) when a mock expectation is violated. Useful when running under a debugger.
+
+---
+
+## Comparators and copiers
+
+### `installComparator`
+
+```cpp
+virtual void installComparator(const SimpleString& typeName,
+                                MockNamedValueComparator& comparator);
+```
+
+Registers a custom comparator for `typeName`. Required before using `withParameterOfType` with that type.
+
+### `installCopier`
+
+```cpp
+virtual void installCopier(const SimpleString& typeName,
+                            MockNamedValueCopier& copier);
+```
+
+Registers a custom copier for `typeName`. Required before using `withOutputParameterOfTypeReturning` with that type.
+
+### `removeAllComparatorsAndCopiers`
+
+```cpp
+virtual void removeAllComparatorsAndCopiers();
+```
+
+Unregisters all installed comparators and copiers. Typically called in teardown to avoid state leaking between tests.
+
+```cpp
+void teardown()
+{
+    mock().checkExpectations();
+    mock().clear();
+    mock().removeAllComparatorsAndCopiers();
+}
+```
+
+---
+
+## Storing arbitrary data
+
+These methods let you attach named values to a mock scope for sharing state between the test and its stubs.
+
+| Method | Description |
+|--------|-------------|
+| `setData(name, value)` | Stores a named value. Overloads exist for `bool`, `int`, `unsigned int`, `long int`, `unsigned long int`, `const char*`, `double`, `void*`, `const void*`, `void (*)()` |
+| `setDataObject(name, typeName, void*)` | Stores a custom-type pointer by type name |
+| `setDataConstObject(name, typeName, const void*)` | Stores a const custom-type pointer by type name |
+| `getData(name)` | Returns a `MockNamedValue` for the stored entry |
+| `hasData(name)` | Returns `true` if a value with `name` exists |
+
+```cpp
+// In the test:
+mock().setData("response_code", 404);
+
+// In the stub:
+int code = mock().getData("response_code").getIntValue();
+```
+
+---
+
+## `MockSupportPlugin`
+
+`MockSupportPlugin` integrates mock verification into the CppUTest plugin system. It automatically calls `checkExpectations()` and `clear()` after every test, so you do not need to call them manually in `teardown()`.
+
+```cpp
+#include "CppUTest/CommandLineTestRunner.h"
+#include "CppUTestExt/MockSupportPlugin.h"
+
+int main(int ac, char** av)
+{
+    MockSupportPlugin mockPlugin;
+    TestRegistry::getCurrentRegistry()->installPlugin(&mockPlugin);
+    return CommandLineTestRunner::RunAllTests(ac, av);
+}
+```
+
+### `MockSupportPlugin` methods
+
+| Method | Description |
+|--------|-------------|
+| `MockSupportPlugin(name)` | Constructor. Default name is `"MockSupportPLugin"` |
+| `preTestAction(shell, result)` | Called before each test; resets mock state |
+| `postTestAction(shell, result)` | Called after each test; calls `checkExpectations()` and `clear()` |
+| `installComparator(name, comparator)` | Registers a comparator that persists across tests |
+| `installCopier(name, copier)` | Registers a copier that persists across tests |
+| `clear()` | Clears the plugin's internal comparator/copier repository |
+
+<Tip>
+When using `MockSupportPlugin`, install comparators on the plugin rather than on `mock()` directly. The plugin reapplies them before each test, preventing teardown from losing them.
+</Tip>
+
+```cpp
+MockSupportPlugin mockPlugin;
+MyTypeComparator comparator;
+mockPlugin.installComparator("MyType", comparator);
+TestRegistry::getCurrentRegistry()->installPlugin(&mockPlugin);
+```

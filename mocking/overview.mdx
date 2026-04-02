@@ -1,0 +1,207 @@
+---
+title: "Mocking overview"
+description: "Understand CppUTest's mock framework: scopes, the expect–call–verify workflow, MockSupportPlugin, and global control options."
+---
+
+Mocking lets you replace a real dependency with a controlled substitute. Instead of calling the actual filesystem, network, or hardware driver, a test uses a mock that records calls, verifies they happen as expected, and returns pre-programmed values. This isolates the code under test from its dependencies so tests remain fast, deterministic, and focused.
+
+## Including the mock framework
+
+The mock framework lives in the `CppUTestExt` library. Link against both `CppUTest` and `CppUTestExt`, and include the main header:
+
+```cpp
+#include "CppUTestExt/MockSupport.h"
+```
+
+For pure C code, use the C interface instead:
+
+```c
+#include "CppUTestExt/MockSupport_c.h"
+```
+
+## The global `mock()` function
+
+`mock()` returns a reference to the global `MockSupport` instance:
+
+```cpp
+MockSupport& mock(const SimpleString& mockName = "",
+                  MockFailureReporter* failureReporterForThisCall = NULLPTR);
+```
+
+Call it with no arguments to access the global scope, or pass a name to access a named scope.
+
+## Mock scopes
+
+Named scopes let you organize expectations when multiple subsystems are being mocked at the same time. Each named scope is an independent `MockSupport` instance:
+
+```cpp
+mock("uart").expectOneCall("write");
+mock("spi").expectOneCall("transfer");
+
+// Production code stubs:
+// uart stub calls mock("uart").actualCall("write")
+// spi stub calls  mock("spi").actualCall("transfer")
+
+mock("uart").checkExpectations();
+mock("spi").checkExpectations();
+mock("uart").clear();
+mock("spi").clear();
+```
+
+<Note>
+`mock().disable()` and `mock().clear()` operate **recursively** — they affect the global scope and all named scopes.
+</Note>
+
+## Basic workflow: expect → call → verify
+
+<Steps>
+  <Step title="Set expectations">
+    Before exercising production code, tell the mock what calls to expect.
+
+    ```cpp
+    mock().expectOneCall("myFunction");
+    ```
+  </Step>
+  <Step title="Exercise production code">
+    Production code (or test stubs) record actual calls:
+
+    ```cpp
+    mock().actualCall("myFunction");
+    ```
+  </Step>
+  <Step title="Check and clear">
+    After the test body, verify all expectations were met and reset state for the next test:
+
+    ```cpp
+    mock().checkExpectations();
+    mock().clear();
+    ```
+  </Step>
+</Steps>
+
+Putting the last step in `teardown()` is a common pattern:
+
+```cpp
+TEST_GROUP(MyGroup)
+{
+    void teardown() CPPUTEST_OVERRIDE
+    {
+        mock().checkExpectations();
+        mock().clear();
+    }
+};
+```
+
+## MockSupportPlugin
+
+`MockSupportPlugin` automates `checkExpectations()` and `clear()` after every test, removing the need to write them in every `teardown()`. Install it once in `main()`:
+
+```cpp
+#include "CppUTest/CommandLineTestRunner.h"
+#include "CppUTest/TestRegistry.h"
+#include "CppUTestExt/MockSupportPlugin.h"
+
+int main(int ac, char** av)
+{
+    MockSupportPlugin mockPlugin;
+    TestRegistry::getCurrentRegistry()->installPlugin(&mockPlugin);
+    return CommandLineTestRunner::RunAllTests(ac, av);
+}
+```
+
+`MockSupportPlugin` also provides `installComparator()` and `installCopier()` helpers that register custom type comparators/copiers before each test and remove them afterwards — see [Setting up expectations](/mocking/expected-calls) for details.
+
+## Complete end-to-end example
+
+The following example mocks a `Logger` interface used by a `Controller`:
+
+```cpp
+// logger.h  (interface)
+void Logger_log(const char* message, int level);
+
+// logger_mock.cpp  (test stub, compiled instead of the real logger)
+#include "CppUTestExt/MockSupport.h"
+
+void Logger_log(const char* message, int level)
+{
+    mock("logger")
+        .actualCall("Logger_log")
+        .withParameter("message", message)
+        .withParameter("level",   level);
+}
+
+// controller_test.cpp
+#include "CppUTest/TestHarness.h"
+#include "CppUTestExt/MockSupport.h"
+
+TEST_GROUP(ControllerTest)
+{
+    void teardown() CPPUTEST_OVERRIDE
+    {
+        mock("logger").checkExpectations();
+        mock("logger").clear();
+    }
+};
+
+TEST(ControllerTest, logsWarningOnBadInput)
+{
+    mock("logger").expectOneCall("Logger_log")
+        .withParameter("message", "bad input")
+        .withParameter("level", 2);
+
+    Controller_processInput(NULLPTR);   // should trigger the log
+}
+```
+
+## Strict ordering
+
+By default, expected calls can arrive in any order. Enable strict ordering to require them in the exact sequence they were registered:
+
+```cpp
+mock().strictOrder();
+mock().expectOneCall("first");
+mock().expectOneCall("second");
+// "second" arriving before "first" is a failure
+```
+
+Use `withCallOrder(n)` on individual expectations for finer control — see [Setting up expectations](/mocking/expected-calls).
+
+## Controlling mock behaviour
+
+| Method | Effect |
+|---|---|
+| `mock().ignoreOtherCalls()` | Suppress failures for unexpected calls not in the expectation list |
+| `mock().disable()` | Disable mock checking (all scopes) — actual calls pass through silently |
+| `mock().enable()` | Re-enable mock checking after `disable()` |
+| `mock().tracing(true)` | Print a trace line for every `actualCall()` to help diagnose failures |
+| `mock().crashOnFailure(true)` | Crash (instead of recording a test failure) on the first mock violation — useful with a debugger |
+
+```cpp
+// Temporarily disable mocking for a section of code:
+mock().disable();
+callCodeThatUsesUnmockedDependency();
+mock().enable();
+```
+
+```cpp
+// Allow unexpected calls without failing:
+mock().ignoreOtherCalls();
+mock().expectOneCall("importantFunction");
+callProductionCode();   // other calls are silently ignored
+```
+
+## C interface
+
+For test stubs written in C, use `mock_c()` and `mock_scope_c()`:
+
+```c
+#include "CppUTestExt/MockSupport_c.h"
+
+void myStub(int value)
+{
+    mock_c()->actualCall("myStub")
+             ->withIntParameters("value", value);
+}
+```
+
+The C interface mirrors the C++ API with function-pointer members on `MockSupport_c` and `MockActualCall_c` structs.

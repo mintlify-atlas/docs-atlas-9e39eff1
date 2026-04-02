@@ -1,0 +1,161 @@
+---
+title: Plugins
+description: Extend CppUTest with TestPlugin to run custom logic before and after every test, parse command-line arguments, and integrate built-in plugins.
+---
+
+Plugins let you hook into the test lifecycle without modifying individual test groups. A plugin runs before and after every test in the registry, making it the right place for cross-cutting concerns like resource tracking, logging, or environment validation.
+
+## The TestPlugin class
+
+All plugins derive from `TestPlugin` (declared in `CppUTest/TestPlugin.h`):
+
+```cpp
+class TestPlugin
+{
+public:
+    TestPlugin(const SimpleString& name);
+    virtual ~TestPlugin();
+
+    virtual void preTestAction(UtestShell&, TestResult&)  {}
+    virtual void postTestAction(UtestShell&, TestResult&) {}
+
+    virtual bool parseArguments(int ac, const char* const* av, int index);
+
+    virtual void disable();
+    virtual void enable();
+    virtual bool isEnabled();
+};
+```
+
+| Method | When it runs | Typical use |
+|---|---|---|
+| `preTestAction` | After `setup()` is scheduled, before the test body | Snapshot state, start timers |
+| `postTestAction` | After `teardown()` completes | Compare state, report findings |
+| `parseArguments` | During argument parsing in `CommandLineTestRunner` | Read custom flags |
+
+## Installing a plugin
+
+Register a plugin with the global `TestRegistry` before running tests. The standard place for this is `main()`.
+
+```cpp
+#include "CppUTest/CommandLineTestRunner.h"
+#include "CppUTest/TestRegistry.h"
+
+int main(int ac, char** av)
+{
+    LogPlugin logPlugin;
+    TestRegistry::getCurrentRegistry()->installPlugin(&logPlugin);
+    int result = CommandLineTestRunner::RunAllTests(ac, av);
+    TestRegistry::getCurrentRegistry()->resetPlugins();
+    return result;
+}
+```
+
+`installPlugin` appends the plugin to a singly-linked list. Plugins run in installation order. `resetPlugins()` clears the list after all tests finish.
+
+## Writing a custom plugin
+
+The example below logs the name of every test that runs:
+
+```cpp
+#include "CppUTest/TestPlugin.h"
+#include "CppUTest/TestOutput.h"
+#include <cstdio>
+
+class LogPlugin : public TestPlugin
+{
+public:
+    LogPlugin() : TestPlugin("LogPlugin") {}
+
+    virtual void preTestAction(UtestShell& test, TestResult& /*result*/) CPPUTEST_OVERRIDE
+    {
+        printf("[LOG] Starting: %s::%s\n",
+               test.getGroup().asCharString(),
+               test.getName().asCharString());
+    }
+
+    virtual void postTestAction(UtestShell& test, TestResult& /*result*/) CPPUTEST_OVERRIDE
+    {
+        printf("[LOG] Finished: %s::%s\n",
+               test.getGroup().asCharString(),
+               test.getName().asCharString());
+    }
+};
+```
+
+### Parsing custom command-line arguments
+
+Override `parseArguments` to handle flags specific to your plugin. Return `true` when your plugin consumed the argument at `index`.
+
+```cpp
+virtual bool parseArguments(int ac, const char* const* av, int index) CPPUTEST_OVERRIDE
+{
+    if (SimpleString(av[index]) == "-log-all") {
+        verbose_ = true;
+        return true;
+    }
+    return false;
+}
+```
+
+## Enabling and disabling plugins
+
+Any plugin can be suspended and resumed at runtime:
+
+```cpp
+logPlugin.disable(); // preTestAction and postTestAction are skipped
+logPlugin.enable();  // restored to active state
+bool active = logPlugin.isEnabled();
+```
+
+This is useful when a subset of tests should bypass a plugin's checks.
+
+## Built-in plugins
+
+<CardGroup cols={3}>
+  <Card title="MemoryLeakWarningPlugin" icon="shield-check">
+    Installed by default. Takes allocation checkpoints around every test and fails if memory is not released. See [memory leak detection](/advanced/memory-leak-detection).
+  </Card>
+  <Card title="SetPointerPlugin" icon="arrow-left-right">
+    Saves global pointer values before each test and restores them after `teardown()`. Use `UT_PTR_SET(ptr, value)` inside `setup()` or the test body.
+  </Card>
+  <Card title="MockSupportPlugin" icon="layers">
+    Provided by `CppUTestExt`. Calls `mock().checkExpectations()` and `mock().clear()` automatically after each test.
+  </Card>
+</CardGroup>
+
+### MemoryLeakWarningPlugin
+
+```cpp
+#include "CppUTest/MemoryLeakWarningPlugin.h"
+
+// In main():
+MemoryLeakWarningPlugin memLeakPlugin("MemoryLeakPlugin");
+TestRegistry::getCurrentRegistry()->installPlugin(&memLeakPlugin);
+```
+
+`CommandLineTestRunner::RunAllTests` installs `MemoryLeakWarningPlugin` automatically when you use the default `main()`. Install it manually only when writing a custom runner.
+
+### SetPointerPlugin
+
+```cpp
+#include "CppUTest/TestPlugin.h"
+
+SetPointerPlugin setPointerPlugin("SetPointerPlugin");
+TestRegistry::getCurrentRegistry()->installPlugin(&setPointerPlugin);
+```
+
+```cpp
+// In a test group:
+extern Logger* gLogger;
+
+void setup()
+{
+    UT_PTR_SET(gLogger, new StubLogger());
+}
+// gLogger is restored to its original value after teardown() automatically
+```
+
+<Warning>
+`SetPointerPlugin` stores at most `SetPointerPlugin::MAX_SET` (32) pointers per test. Exceeding this limit causes a test failure.
+</Warning>
